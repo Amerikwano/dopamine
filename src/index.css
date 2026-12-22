@@ -75,11 +75,13 @@ button:disabled { cursor: default; }
 @media (max-width: 360px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .dev { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px dashed #7dffb088; background: transparent; color: #7dffb0; font-size: 11px; font-weight: 900; letter-spacing: .06em; }
 .dev.on { background: #7dffb0; color: #0b0620; border-style: solid; box-shadow: 0 0 14px #7dffb088; }
-.work .stage { flex: 1 1 52%; }
-.sesstree { flex: 0 0 40%; position: relative; display: flex; flex-direction: column; margin: 0 10px max(8px, env(safe-area-inset-bottom)); border-radius: 18px; border: 1px solid #ffffff14; background: #0b062099; overflow: hidden; }
-.sesstree .tt { padding: 8px 12px 0; font-size: 13px; font-weight: 800; } .sesstree .tt small { font-weight: 500; color: var(--muted); margin-left: 6px; font-size: 11px; }
-.sesstree .sheet { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 12px; border-radius: 16px 16px 0 0; }
-.sesstree .sheet p { margin: 6px 0; font-size: 13px; } .sesstree .big-ic { font-size: 24px; } .sesstree .buy { padding: 11px; margin-top: 4px; }
+.sesstree { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); background: #0b0620f2; backdrop-filter: blur(6px); }
+.sesstree .tt { display: flex; align-items: center; gap: 10px; padding: max(12px, env(safe-area-inset-top)) 14px 2px; font-size: 16px; font-weight: 900; }
+.sesstree .tsub { padding: 0 14px 6px; color: var(--muted); font-size: 11px; } .tgold { color: var(--gold); font-variant-numeric: tabular-nums; }
+.back { height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: #ffffff10; font-weight: 800; font-size: 13px; }
+.sesstree .sheet p { margin: 6px 0; font-size: 13px; } .sesstree .buy { padding: 12px; margin-top: 4px; }
+.opentree { position: relative; margin: 0 10px max(10px, env(safe-area-inset-bottom)); padding: 15px; border-radius: 16px; border: 1px solid #ffffff22; background: linear-gradient(135deg, #2a1466, #1a0b3a); font-weight: 900; font-size: 16px; }
+.opentree.can { border-color: var(--pink); box-shadow: 0 0 18px #ff4fd877; }
+.opentree i { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: 11px; padding: 3px 8px; border-radius: 99px; background: var(--pink); color: #fff; }
 .final { margin: 0 10px 6px; width: auto; }
 .node.goal { border-color: #fff; box-shadow: 0 0 18px #ffffffaa; } .node.goal span { filter: none; }
-.sesstree .zoom { top: 6px; right: 6px; flex-direction: row; } .sesstree .zoom button { width: 32px; height: 32px; font-size: 13px; }

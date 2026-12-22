@@ -78,6 +78,17 @@ function Work() {
   useGame((s) => s.rev);
   const g = useGame.getState().game, over = g.field.over > 0;
   const [sel, setSel] = useState<SessId | null>(null);
+  const [open, setOpen] = useState(false);
+  // 휴대폰·브라우저 뒤로가기로도 트리에서 게임으로 돌아온다
+  useEffect(() => {
+    if (!open) return;
+    history.pushState({ tree: 1 }, '');
+    const back = () => setOpen(false);
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, [open]);
+  const close = () => { if (history.state?.tree) history.back(); else setOpen(false); };
+  const canAny = SESS.some((d) => sessReqMet(g, d.id) && sl(g, d.id) < d.max && g.sess.money >= sessCost(g, d.id) && d.id !== 'final');
   const can = (id: SessId) => sessReqMet(g, id) && sl(g, id) < SESS_BY[id].max && g.sess.money >= sessCost(g, id);
   return (
     <div className={`work${over ? ' over' : ''}`}>
@@ -96,8 +107,10 @@ function Work() {
           <i style={{ width: `${Math.min(100, (g.sess.money / FINAL_COST) * 100)}%` }} />
         </button>
       )}
-      <div className="sesstree">
-        <div className="tt">근무 트리 <small>골드로 강화 · 퇴근하면 초기화</small></div>
+      <button className={`opentree${canAny ? ' can' : ''}`} onClick={() => setOpen(true)} data-testid="open-tree">🌳 스킬 트리{canAny && <i>강화 가능</i>}</button>
+      {open && <div className="sesstree" data-testid="sesstree">
+        <div className="tt"><button className="back" onClick={close} data-testid="back">← 게임으로</button><span className="grow">근무 트리</span><b className="tgold">{g.dev ? '∞' : fmt(g.sess.money)} 골드</b></div>
+        <small className="tsub">골드로 강화 · 퇴근하면 초기화 · 필드는 계속 돌아가요</small>
         <TreeMap defs={SESS} unit={64} initialZ={Math.min(0.9, window.innerWidth / 560)} level={(id) => sl(g, id)} visible={(id) => sessVisible(g, id)} can={can}
           sel={sel} onTap={setSel} testPrefix="sess-" />
         {sel && (() => {
@@ -108,7 +121,7 @@ function Work() {
             buyText={max ? '최대 레벨' : `${sel === 'final' ? won(c) : fmt(c)} 골드로 강화`} disabled={max || !sessReqMet(g, sel) || g.sess.money < c}
             onBuy={() => useGame.getState().buySess(sel)} onClose={() => setSel(null)} />;
         })()}
-      </div>
+      </div>}
     </div>
   );
 }

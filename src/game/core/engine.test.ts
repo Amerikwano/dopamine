@@ -19,12 +19,14 @@ describe('근무', () => {
     expect(buySess(s, 'fire').length).toBe(1); expect(buySess(s, 'lightning').length).toBe(1);
   });
   it('독: 묻은 오브는 몇 초 동안 계속 피해를 받는다', () => {
-    const s = newGame(0); s.sess.lv = { swipe: 1, fire: 1, poison: 5 };
-    tick(s, 0.1, null); const o = s.field.objs[0]; o.hp = o.max = 1e9;
-    tick(s, 0.8, null); tick(s, 0.8, null);
-    expect(s.field.objs.some((x) => x.poison > 0)).toBe(true);
-    const hp = o.hp; tick(s, 0.5, null); tick(s, 0.5, null);
-    if (o.poison > 0) expect(o.hp).toBeLessThan(hp);
+    const s = newGame(0); s.sess.lv = { poison: 5 };
+    const ev = [];
+    for (let i = 0; i < 16; i++) { s.field.objs.forEach((o) => (o.hp = o.max = 1e9)); ev.push(...tick(s, 0.1, null)); }
+    const pe = ev.find((e) => e.type === 'poison');
+    expect(pe).toBeTruthy();
+    const o = s.field.objs.find((x) => pe!.type === 'poison' && pe!.ids.includes(x.id))!;
+    const hp = o.hp; s.field.objs.forEach((x) => { if (x !== o) x.hp = x.max = 1e9; }); tick(s, 0.5, null);
+    expect(o.hp).toBeLessThan(hp);
   });
   it('퇴근하면 PP를 받고 근무 스킬·골드가 초기화된다', () => {
     const s = newGame(0); s.sess.earned = 20000; s.sess.money = 5000; s.sess.lv.swipe = 5;
