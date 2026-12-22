@@ -1,84 +1,82 @@
 /** 게임 상태 공유(Zustand) + 단일 게임 루프 + 자동 저장. */
 import { create } from 'zustand';
-import type { SkillId } from '../data/skills';
-import { buyClick, buySkill, claimOffline, click, newGame, offlineGold, restore, startOverload, tick, type GameEvent, type GameState } from '../game/core/engine';
+import type { SessId, TreeId } from '../data/content';
+import { buySess, buyTree, clockOut, newGame, respec, restore, serialize, tick, type GameEvent, type GameState, type Pointer } from '../game/core/engine';
 import { sfx } from '../game/sound';
 import { webStorage as storage } from '../storage/adapter';
 
-type Listener = (ev: GameEvent, pos?: { x: number; y: number }) => void;
+type Listener = (ev: GameEvent) => void;
 const listeners = new Set<Listener>();
 export const onGameEvent = (l: Listener) => { listeners.add(l); return () => { listeners.delete(l); }; };
+/** 필드 위 손가락 위치 (Phaser가 쓰고 게임 루프가 읽는다) */
+export const pointer: { cur: Pointer } = { cur: null };
 
+export type Screen = 'tree' | 'work';
 type Store = {
-  game: GameState; rev: number; ready: boolean;
-  offline: { sec: number; gold: number } | null;
-  overloadResult: number | null;
+  game: GameState; rev: number; ready: boolean; screen: Screen;
+  lastPP: number | null;
   init(): Promise<void>;
-  tap(pos?: { x: number; y: number }): void;
-  buy(id: SkillId | 'click'): void;
-  overload(): void;
-  claim(): void;
-  closeResult(): void;
+  go(s: Screen): void;
+  buySess(id: SessId): void;
+  buyTree(id: TreeId): void;
+  clockOut(): void;
+  respec(): number;
+  closePP(): void;
   setting<K extends keyof GameState['settings']>(k: K, v: GameState['settings'][K]): void;
   reset(): Promise<void>;
 };
 
 export const useGame = create<Store>((set, get) => {
-  const emit = (evs: GameEvent[], pos?: { x: number; y: number }) => {
-    const s = get().game;
+  let lastHitSfx = 0;
+  const emit = (evs: GameEvent[]) => {
+    const st = get().game.settings, now = performance.now();
     for (const e of evs) {
-      if (s.settings.soundEnabled) {
-        if (e.type === 'click') { sfx.click(e.combo); if (e.milestone) sfx.milestone(); }
-        else if (e.type === 'hit') sfx.skill(e.skill);
+      if (st.soundEnabled) {
+        if (e.type === 'break') sfx.pop(e.kind);
+        else if (e.type === 'hit' && now - lastHitSfx > 70) { lastHitSfx = now; sfx.rub(); }
+        else if (e.type === 'fire' || e.type === 'lightning' || e.type === 'ice' || e.type === 'blackhole') sfx.skill(e.type);
         else if (e.type === 'buy') sfx.buy();
-        else if (e.type === 'overloadStart') sfx.overload();
+        else if (e.type === 'overloadStart' || e.type === 'clear') sfx.overload();
       }
-      if (s.settings.vibrationEnabled && navigator.vibrate) {
-        if (e.type === 'overloadStart') navigator.vibrate([60, 40, 120]);
-        else if (e.type === 'click' && e.milestone) navigator.vibrate(30);
+      if (st.vibrationEnabled && navigator.vibrate) {
+        if (e.type === 'overloadStart' || e.type === 'clear') navigator.vibrate([60, 40, 120]);
+        else if (e.type === 'break' && e.kind !== 'orb') navigator.vibrate(15);
       }
-      if (e.type === 'overloadEnd') set({ overloadResult: e.earned });
-      listeners.forEach((l) => l(e, pos));
+      listeners.forEach((l) => l(e));
     }
   };
-  const save = () => { const g = get().game; g.metadata.updatedAt = g.metadata.lastPlayedAt = Date.now(); void storage.save(g); };
+  const save = () => { const g = get().game; g.metadata.updatedAt = Date.now(); void storage.save(serialize(g)); };
   const bump = () => set((st) => ({ rev: st.rev + 1 }));
 
-  let last = 0, raf = 0, lastUi = 0, hiddenAt = 0;
+  let last = 0, raf = 0, lastUi = 0;
   const loop = (t: number) => {
     const dt = last ? (t - last) / 1000 : 0; last = t;
-    emit(tick(get().game, dt));
-    if (t - lastUi > 100) { lastUi = t; bump(); }
+    if (get().screen === 'work') emit(tick(get().game, dt, pointer.cur));
+    if (t - lastUi > 120) { lastUi = t; bump(); }
     raf = requestAnimationFrame(loop);
   };
 
   return {
-    game: newGame(), rev: 0, ready: false, offline: null, overloadResult: null,
+    game: newGame(), rev: 0, ready: false, screen: 'tree', lastPP: null,
     async init() {
       const g = restore(await storage.load()) ?? newGame();
-      const off = offlineGold(g, Date.now());
-      set({ game: g, ready: true, offline: off.gold >= 1 && off.sec >= 60 ? off : null });
-      if (!(off.gold >= 1 && off.sec >= 60)) g.metadata.lastPlayedAt = Date.now();
+      // 근무 중이던 판이 있으면 바로 이어서
+      set({ game: g, ready: true, screen: g.sess.time > 0 && !g.clearedAt ? 'work' : 'tree' });
+      save();
       cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
-      if (!get().offline) save();
-      setInterval(() => { if (!get().offline) save(); }, 5000);
-      // 백그라운드 진입 시 안전하게 정지·저장, 복귀 시 비운 시간만큼 오프라인 수익
+      setInterval(save, 5000);
       document.addEventListener('visibilitychange', () => {
-        if (document.hidden) { hiddenAt = Date.now(); cancelAnimationFrame(raf); if (!get().offline) save(); }
-        else {
-          last = 0; raf = requestAnimationFrame(loop);
-          const gm = get().game, off = offlineGold(gm, Date.now());
-          if (hiddenAt && off.sec >= 60 && off.gold >= 1) set({ offline: off });
-        }
+        if (document.hidden) { cancelAnimationFrame(raf); save(); } else { last = 0; raf = requestAnimationFrame(loop); }
       });
-      window.addEventListener('pagehide', () => { if (!get().offline) save(); });
+      window.addEventListener('pagehide', save);
     },
-    tap(pos) { emit(click(get().game), pos); },
-    buy(id) { const g = get().game; const ev = id === 'click' ? buyClick(g) : buySkill(g, id); emit(ev); if (ev.length) { bump(); save(); } },
-    overload() { emit(startOverload(get().game)); bump(); },
-    claim() { claimOffline(get().game, Date.now(), get().offline?.gold ?? 0); set({ offline: null }); save(); bump(); },
-    closeResult() { set({ overloadResult: null }); },
+    go(screen) { pointer.cur = null; set({ screen }); },
+    buySess(id) { const ev = buySess(get().game, id); emit(ev); if (ev.length) { bump(); save(); } },
+    buyTree(id) { const ev = buyTree(get().game, id); emit(ev); if (ev.length) { bump(); save(); } },
+    clockOut() { const pp = clockOut(get().game); pointer.cur = null; set({ screen: 'tree', lastPP: pp }); save(); },
+    respec() { const back = respec(get().game); save(); bump(); return back; },
+    closePP() { set({ lastPP: null }); },
     setting(k, v) { get().game.settings[k] = v; save(); bump(); },
-    async reset() { await storage.clear(); set({ game: newGame(), offline: null, overloadResult: null }); save(); bump(); },
+    async reset() { await storage.clear(); set({ game: newGame(), screen: 'tree', lastPP: null }); save(); },
   };
 });

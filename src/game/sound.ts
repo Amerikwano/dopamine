@@ -1,5 +1,5 @@
 /** 효과음: 외부 파일 없이 WebAudio로 합성 */
-import type { SkillId } from '../data/skills';
+import type { Kind } from '../data/content';
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 function ac() {
@@ -19,15 +19,14 @@ function noise(dur: number, vol = 0.4) {
   const s = c.createBufferSource(), g = c.createGain(); g.gain.value = vol; s.buffer = b; s.connect(g); g.connect(master!); s.start();
 }
 export const sfx = {
-  click: (combo: number) => tone(420 + Math.min(combo, 100) * 6, 0.08, 'triangle', 0.35, 1.4),
-  milestone: () => { tone(660, 0.15, 'square', 0.2); setTimeout(() => tone(990, 0.2, 'square', 0.2), 80); },
+  rub: () => tone(300 + Math.random() * 200, 0.04, 'triangle', 0.12, 1.3),
+  pop: (k: Kind) => { const f = { orb: 700, crystal: 900, gold: 520, diamond: 1200 }[k]; tone(f, 0.12, 'triangle', 0.35, 1.6); if (k !== 'orb') setTimeout(() => tone(f * 1.5, 0.15, 'sine', 0.25), 60); },
   buy: () => { tone(520, 0.1, 'triangle', 0.4, 1.5); setTimeout(() => tone(780, 0.15, 'triangle', 0.4, 1.3), 70); },
-  skill: (id: SkillId) => {
-    if (id === 'fire') { noise(0.25, 0.25); tone(120, 0.25, 'sawtooth', 0.2, 0.5); }
-    else if (id === 'lightning') { noise(0.08, 0.3); tone(1800, 0.1, 'square', 0.1, 0.3); }
-    else if (id === 'ice') tone(1400, 0.3, 'sine', 0.2, 1.5);
-    else if (id === 'dimension') tone(200, 0.5, 'sawtooth', 0.25, 4);
-    else { tone(880, 0.5, 'sine', 0.2); tone(1320, 0.5, 'sine', 0.15); }
+  skill: (id: 'fire' | 'lightning' | 'ice' | 'blackhole') => {
+    if (id === 'fire') { noise(0.25, 0.2); tone(120, 0.25, 'sawtooth', 0.15, 0.5); }
+    else if (id === 'lightning') { noise(0.08, 0.25); tone(1800, 0.1, 'square', 0.08, 0.3); }
+    else if (id === 'ice') tone(1400, 0.3, 'sine', 0.15, 1.5);
+    else tone(200, 0.6, 'sawtooth', 0.2, 4);
   },
-  overload: () => { [262, 330, 392, 523].forEach((f, i) => setTimeout(() => tone(f, 0.8, 'sawtooth', 0.18, 1.02), i * 60)); noise(0.6, 0.3); },
+  overload: () => { [262, 330, 392, 523].forEach((f, i) => setTimeout(() => tone(f, 0.8, 'sawtooth', 0.16, 1.02), i * 60)); noise(0.6, 0.25); },
 };

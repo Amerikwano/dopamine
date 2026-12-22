@@ -1,57 +1,58 @@
 import { describe, expect, it } from 'vitest';
-import { buyClick, buySkill, claimOffline, click, comboActive, gps, newGame, offlineGold, restore, skillCost, startOverload, tick } from './engine';
+import { buySess, buyTree, clockOut, newGame, power, ppFor, respec, restore, serialize, sessCost, startMoney, tick, treeReqMet } from './engine';
 
-describe('engine', () => {
-  it('클릭하면 골드와 콤보가 오른다', () => {
+const swipe = (s: ReturnType<typeof newGame>, sec: number) => {
+  for (let t = 0; t < sec; t += 0.1) { const o = s.field.objs[0]; tick(s, 0.1, o ? { down: true, x: o.x, y: o.y } : null); }
+};
+
+describe('근무', () => {
+  it('시간 제한 없이 오브가 생기고, 문지르면 골드를 번다', () => {
     const s = newGame(0);
-    click(s); click(s);
-    expect(s.player.gold).toBe(2); expect(s.combo.count).toBe(2);
-    tick(s, 1.1); expect(s.combo.count).toBe(0);
+    tick(s, 0.1, null); expect(s.field.objs.length).toBeGreaterThan(0);
+    swipe(s, 10); expect(s.sess.money).toBeGreaterThan(0); expect(s.sess.earned).toBe(s.stats.totalEarned);
+    tick(s, 1, null); tick(s, 1, null); expect(s.field.objs.length).toBeLessThanOrEqual(power(s).maxObjs);
   });
-  it('10콤보 보너스와 배율', () => {
-    const s = newGame(0);
-    for (let i = 0; i < 10; i++) click(s);
-    expect(s.player.gold).toBeCloseTo(9 + 1.2 + 10);
+  it('근무 스킬은 골드로 사고, 트리 해금이 필요한 건 못 산다', () => {
+    const s = newGame(0); s.sess.money = 1e6;
+    expect(buySess(s, 'swipe').length).toBe(1); expect(sessCost(s, 'swipe')).toBe(Math.ceil(8 * 1.22));
+    expect(buySess(s, 'fire')).toEqual([]);
+    s.tree.fire = 1; expect(buySess(s, 'fire').length).toBe(1);
   });
-  it('스킬 비용은 1.18배씩 오른다', () => {
-    const s = newGame(0); s.player.gold = 1e6;
-    expect(skillCost(s, 'fire')).toBe(100);
-    buySkill(s, 'fire'); expect(skillCost(s, 'fire')).toBe(118);
+  it('퇴근하면 PP를 받고 근무 스킬·골드가 초기화된다', () => {
+    const s = newGame(0); s.sess.earned = 20000; s.sess.money = 5000; s.sess.lv.swipe = 5;
+    const pp = clockOut(s);
+    expect(pp).toBe(10); expect(s.pp).toBe(10); expect(s.sess.money).toBe(0); expect(s.sess.lv).toEqual({});
+    expect(ppFor(s)).toBe(0);
   });
-  it('돈이 모자라면 못 산다, 최대 10레벨', () => {
-    const s = newGame(0);
-    expect(buySkill(s, 'fire')).toEqual([]); expect(buyClick(s)).toEqual([]);
-    s.player.gold = 1e9; for (let i = 0; i < 15; i++) buySkill(s, 'fire');
-    expect(s.skills.fire.level).toBe(10);
+});
+
+describe('영구 트리', () => {
+  it('부모를 찍어야 자식을 살 수 있고, 초기화하면 PP를 모두 돌려받는다', () => {
+    const s = newGame(0); s.pp = 100;
+    expect(buyTree(s, 'crystal')).toEqual([]);
+    buyTree(s, 'v1'); buyTree(s, 'v1'); buyTree(s, 'crystal');
+    expect(s.pp).toBe(100 - 1 - 2 - 3);
+    expect(respec(s)).toBe(6); expect(s.pp).toBe(100); expect(s.tree).toEqual({ hub: 1 });
   });
-  it('자동 공격이 골드를 벌고 조합이 켜진다', () => {
-    const s = newGame(0); s.player.gold = 1e6;
-    buySkill(s, 'fire'); const g0 = s.player.gold;
-    tick(s, 1); expect(s.player.gold).toBeGreaterThan(g0);
-    for (let i = 0; i < 3; i++) { buySkill(s, 'lightning'); if (i) buySkill(s, 'fire'); }
-    expect(comboActive(s, 'plasma')).toBe(true);
-    expect(gps(s)).toBeGreaterThan(0);
+  it('출근 자금', () => { const s = newGame(0); s.tree.start = 2; expect(startMoney(s)).toBe(1000); clockOut(s); expect(s.sess.money).toBe(1000); });
+  it('해방 자격은 다른 조건도 필요하고, 1조 스킬을 사면 클리어', () => {
+    const s = newGame(0); s.pp = 1e9;
+    for (const id of ['start', 'pp1', 'pp2'] as const) buyTree(s, id);
+    expect(treeReqMet(s, 'final')).toBe(false);
+    for (const id of ['v1', 'crystal', 'gold', 'diamond', 'v2', 'divine', 'd1', 'crit', 'd2', 'fire', 'ice', 'dimension', 'lightning', 'overload'] as const) buyTree(s, id);
+    expect(buyTree(s, 'final').length).toBe(1);
+    s.sess.money = 1e12 - 1; expect(buySess(s, 'final')).toEqual([]);
+    s.sess.money = 1e12; expect(buySess(s, 'final').map((e) => e.type)).toEqual(['buy', 'clear']);
+    expect(s.clearedAt).not.toBeNull(); expect(tick(s, 1, null)).toEqual([]);
   });
-  it('오버로드: 게이지 100에서 발동, 10초 뒤 종료', () => {
-    const s = newGame(0);
-    expect(startOverload(s)).toEqual([]);
-    s.overload.gauge = 100; s.player.gold = 1e6; buySkill(s, 'fire');
-    const ev = startOverload(s);
-    expect(ev[0].type).toBe('overloadStart'); expect(s.overload.gauge).toBe(0);
-    const before = s.player.gold; click(s); expect(s.player.gold - before).toBeGreaterThanOrEqual(5);
-    let end = null; for (let i = 0; i < 11; i++) end = tick(s, 1).find((e) => e.type === 'overloadEnd') ?? end;
-    expect(end).toBeTruthy(); expect(s.overload.active).toBe(0);
-  });
-  it('오프라인 수익은 8시간 상한, 시계 역행 0, 중복 수령 불가', () => {
-    const s = newGame(0); s.player.gold = 1e6; buySkill(s, 'fire');
-    const rate = gps(s);
-    expect(offlineGold(s, 20 * 3600e3).gold).toBeCloseTo(rate * 8 * 3600);
-    expect(offlineGold(s, -5000).gold).toBe(0);
-    claimOffline(s, 3600e3); expect(offlineGold(s, 3600e3).gold).toBe(0);
-  });
-  it('저장 데이터 복원 검증', () => {
-    expect(restore(null)).toBeNull(); expect(restore({ version: 1 })).toBeNull();
-    const s = newGame(0); s.skills.fire.level = 99;
-    expect(restore(JSON.parse(JSON.stringify(s)))!.skills.fire.level).toBe(10);
+});
+
+describe('저장', () => {
+  it('필드는 저장하지 않고, 이상한 값은 걸러낸다', () => {
+    const s = newGame(0); s.sess.lv.swipe = 999; s.tree.v1 = 3;
+    const j = JSON.parse(JSON.stringify(serialize(s)));
+    expect(j.field).toBeUndefined();
+    const r = restore(j)!; expect(r.sess.lv.swipe).toBe(100); expect(r.tree.v1).toBe(3); expect(r.field.objs).toEqual([]);
+    expect(restore({ version: 1 })).toBeNull();
   });
 });

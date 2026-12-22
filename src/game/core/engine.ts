@@ -1,167 +1,254 @@
-/** Game Core: 경제·스킬·콤보·오버로드 계산. 렌더링(Phaser)·UI(React)와 분리된 순수 로직. */
-import { COMBOS, CONFIG, SKILL, SKILLS, hitsAt, type ComboId, type SkillId } from '../../data/skills';
+/** Game Core: 근무(필드·문지르기·스킬)·퇴근(PP)·영구 트리 계산. 렌더링·UI와 분리된 순수 로직. */
+import { FIELD, KINDS, SESS, SESS_BY, TREE, TREE_BY, type Kind, type SessId, type TreeId } from '../../data/content';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
+export type Obj = { id: number; kind: Kind; x: number; y: number; hp: number; max: number; frozen: number };
+export type Field = {
+  objs: Obj[]; nextId: number; spawn: number;
+  timers: { fire: number; lightning: number; ice: number; dimension: number };
+  bh: { x: number; y: number; t: number } | null;
+  auto: { x: number; y: number; tx: number; ty: number };
+  gauge: number; over: number;
+};
 export type GameState = {
   version: number;
-  player: { gold: number; dopamineShards: number; crystals: number; rebirthCount: number; clickLevel: number };
-  stats: { totalClicks: number; totalGoldEarned: number; totalSkillsPurchased: number; totalOverloads: number; totalPlayTime: number; bestCombo: number };
-  skills: Record<SkillId, { level: number; timer: number }>;
-  combo: { count: number; timer: number };
-  overload: { gauge: number; active: number; earned: number };
+  pp: number;                       // 보유 포인트
+  tree: Partial<Record<TreeId, number>>;
+  sess: { money: number; earned: number; time: number; lv: Partial<Record<SessId, number>> };
+  stats: { clockOuts: number; totalEarned: number; bestSession: number; totalBroken: number; totalOverloads: number; playTime: number; ppEarned: number };
+  clearedAt: number | null;
   settings: { soundEnabled: boolean; vibrationEnabled: boolean; quality: 'high' | 'low' };
-  metadata: { createdAt: number; updatedAt: number; lastPlayedAt: number };
+  metadata: { createdAt: number; updatedAt: number };
+  field: Field;                     // 저장하지 않음(로드 시 새로 생성)
 };
-
+export type Pointer = { down: boolean; x: number; y: number } | null;
 export type GameEvent =
-  | { type: 'click'; gold: number; combo: number; milestone?: number }
-  | { type: 'hit'; skill: SkillId; gold: number; boosted: ComboId | null }
-  | { type: 'overloadStart' }
-  | { type: 'overloadEnd'; earned: number }
-  | { type: 'buy'; skill: SkillId | 'click'; level: number };
+  | { type: 'hit'; id: number; x: number; y: number; crit: boolean }
+  | { type: 'break'; kind: Kind; x: number; y: number; gold: number }
+  | { type: 'fire'; x: number; y: number; r: number }
+  | { type: 'lightning'; pts: { x: number; y: number }[] }
+  | { type: 'ice' }
+  | { type: 'blackhole'; x: number; y: number }
+  | { type: 'overloadStart' } | { type: 'overloadEnd' }
+  | { type: 'buy'; id: SessId | TreeId }
+  | { type: 'clear' };
+
+const newField = (): Field => ({ objs: [], nextId: 1, spawn: 0, timers: { fire: 0, lightning: 0, ice: 0, dimension: 0 }, bh: null, auto: { x: 50, y: 70, tx: 50, ty: 70 }, gauge: 0, over: 0 });
 
 export function newGame(now = Date.now()): GameState {
-  const skills = Object.fromEntries(SKILLS.map((s) => [s.id, { level: 0, timer: 0 }])) as GameState['skills'];
   return {
-    version: SAVE_VERSION,
-    player: { gold: 0, dopamineShards: 0, crystals: 0, rebirthCount: 0, clickLevel: 0 },
-    stats: { totalClicks: 0, totalGoldEarned: 0, totalSkillsPurchased: 0, totalOverloads: 0, totalPlayTime: 0, bestCombo: 0 },
-    skills, combo: { count: 0, timer: 0 }, overload: { gauge: 0, active: 0, earned: 0 },
+    version: SAVE_VERSION, pp: 0, tree: { hub: 1 },
+    sess: { money: 0, earned: 0, time: 0, lv: {} },
+    stats: { clockOuts: 0, totalEarned: 0, bestSession: 0, totalBroken: 0, totalOverloads: 0, playTime: 0, ppEarned: 0 },
+    clearedAt: null,
     settings: { soundEnabled: true, vibrationEnabled: true, quality: 'high' },
-    metadata: { createdAt: now, updatedAt: now, lastPlayedAt: now },
+    metadata: { createdAt: now, updatedAt: now },
+    field: newField(),
   };
 }
 
-// ── 공식 ──
-export const playerLevel = (s: GameState) => 1 + Math.floor(Math.log2(1 + s.stats.totalGoldEarned / 50));
-export const clickPower = (s: GameState) => { const l = s.player.clickLevel; return 1 + l + Math.floor((l * l) / 8); };
-export const clickCost = (s: GameState) => Math.ceil(CONFIG.clickBaseCost * CONFIG.clickCostMultiplier ** s.player.clickLevel);
-export const skillCost = (s: GameState, id: SkillId) => Math.ceil(SKILL[id].baseCost * SKILL[id].costMultiplier ** s.skills[id].level);
-export const comboActive = (s: GameState, id: ComboId) => { const c = COMBOS.find((x) => x.id === id)!; return c.needs.every((n) => s.skills[n].level >= c.level); };
-const divineMult = (s: GameState) => 1 + 0.1 * s.skills.divine.level;
-export const comboMult = (count: number) => (count >= 100 ? 2 : count >= 30 ? 1.5 : count >= 10 ? 1.2 : 1);
-export const comboWindow = (s: GameState) => CONFIG.comboWindow + 0.1 * s.skills.ice.level;
+export const tl = (s: GameState, id: TreeId) => s.tree[id] ?? 0;
+export const sl = (s: GameState, id: SessId) => s.sess.lv[id] ?? 0;
 
-const interval = (s: GameState, id: SkillId) => SKILL[id].interval / (id === 'lightning' && comboActive(s, 'superconduct') ? 1.6 : 1);
-function hitGold(s: GameState, id: SkillId): { gold: number; boosted: ComboId | null } {
-  const lv = s.skills[id].level;
-  let g = SKILL[id].goldPerHit * lv * hitsAt(lv);
-  let boosted: ComboId | null = null;
-  if ((id === 'fire' || id === 'lightning') && comboActive(s, 'plasma')) { g *= 1.5; boosted = 'plasma'; }
-  if (id === 'dimension' && comboActive(s, 'dimflame')) { g *= 2; boosted = 'dimflame'; }
-  if (id === 'lightning' && !boosted && comboActive(s, 'superconduct')) boosted = 'superconduct';
-  return { gold: g * divineMult(s), boosted };
+// ── 파생 수치 ──
+export function power(s: GameState) {
+  const rare = sl(s, 'rare');
+  return {
+    dps: 50 * (1 + 0.3 * sl(s, 'swipe')) * (1 + 0.5 * tl(s, 'd1')) * 2 ** tl(s, 'd2') * 1.15 ** tl(s, 'infD'),
+    brush: 6 + sl(s, 'brush') + 2 * tl(s, 'brush'),
+    crit: 0.08 * tl(s, 'crit'),
+    value: (1 + 0.2 * sl(s, 'value')) * 2 ** Math.floor(sl(s, 'value') / 10) * (1 + 0.5 * tl(s, 'v1')) * 2 ** tl(s, 'v2') * (1 + 0.3 * sl(s, 'divine')) * 1.15 ** tl(s, 'infV'),
+    spawnPerSec: 2 * (1 + 0.15 * sl(s, 'spawn')),
+    maxObjs: 9 + sl(s, 'count'),
+    chance: {
+      crystal: tl(s, 'crystal') ? 0.04 + 0.02 * rare : 0,
+      gold: tl(s, 'gold') ? 0.01 + 0.008 * rare : 0,
+      diamond: tl(s, 'diamond') ? 0.002 + 0.003 * rare : 0,
+    },
+    auto: 0.3 * tl(s, 'auto'),
+    overDur: 6 + 2 * tl(s, 'overT'),
+  };
 }
-/** 초당 자동 획득량 (오버로드 제외) */
-export const gps = (s: GameState) => SKILLS.reduce((a, d) => (s.skills[d.id].level ? a + hitGold(s, d.id).gold / interval(s, d.id) : a), 0);
 
-function earn(s: GameState, g: number) {
-  s.player.gold += g; s.stats.totalGoldEarned += g;
-  if (s.overload.active > 0) s.overload.earned += g;
-}
-const addGauge = (s: GameState, v: number) => { if (s.overload.active <= 0) s.overload.gauge = Math.min(100, s.overload.gauge + v); };
+export const sessCost = (s: GameState, id: SessId) => {
+  const d = SESS_BY[id];
+  return id === 'final' ? d.base : Math.ceil(d.base * d.growth ** sl(s, id) * (1 - 0.06 * tl(s, 'discount')));
+};
+export const sessAvailable = (s: GameState, id: SessId) => !SESS_BY[id].need || tl(s, SESS_BY[id].need!) > 0;
+export const treeCost = (s: GameState, id: TreeId) => Math.ceil(TREE_BY[id].cost * TREE_BY[id].growth ** tl(s, id));
+/** 트리 노드가 보이는지(부모를 1레벨 이상 찍음) / 살 수 있는 조건을 만족하는지 */
+export const treeVisible = (s: GameState, id: TreeId) => { const p = TREE_BY[id].parent; return !p || tl(s, p) > 0; };
+export const treeReqMet = (s: GameState, id: TreeId) => treeVisible(s, id) && (TREE_BY[id].also ?? []).every((a) => tl(s, a) > 0);
+export const startMoney = (s: GameState) => (tl(s, 'start') ? 10 ** (tl(s, 'start') + 1) : 0);
+/** 퇴근 시 받을 PP: (이번 근무 번 골드 / 200)^0.5 × 보너스 */
+export const ppFor = (s: GameState) => Math.floor(Math.sqrt(s.sess.earned / 200) * (1 + 0.25 * tl(s, 'pp1')) * 1.5 ** tl(s, 'pp2'));
+export const goldPerSecEstimate = (s: GameState) => s.sess.time > 5 ? s.sess.earned / s.sess.time : 0;
 
 // ── 행동 ──
-export function click(s: GameState): GameEvent[] {
-  s.combo.count += 1; s.combo.timer = comboWindow(s);
-  s.stats.totalClicks += 1; s.stats.bestCombo = Math.max(s.stats.bestCombo, s.combo.count);
-  const c = s.combo.count;
-  // 클릭 골드 = (클릭 파워 + 초당 획득의 5%) × 콤보 × 신성 × 오버로드(클릭 배율만)
-  let g = (clickPower(s) + gps(s) * 0.05) * comboMult(c) * divineMult(s) * (s.overload.active > 0 ? CONFIG.overloadClickMult : 1);
+export function buySess(s: GameState, id: SessId): GameEvent[] {
+  const d = SESS_BY[id], c = sessCost(s, id);
+  if (s.clearedAt || !sessAvailable(s, id) || sl(s, id) >= d.max || s.sess.money < c) return [];
+  s.sess.money -= c; s.sess.lv[id] = sl(s, id) + 1;
+  if (id === 'final') { s.clearedAt = Date.now(); return [{ type: 'buy', id }, { type: 'clear' }]; }
+  return [{ type: 'buy', id }];
+}
+export function buyTree(s: GameState, id: TreeId): GameEvent[] {
+  const d = TREE_BY[id], c = treeCost(s, id);
+  if (id === 'hub' || !treeReqMet(s, id) || tl(s, id) >= d.max || s.pp < c) return [];
+  s.pp -= c; s.tree[id] = tl(s, id) + 1;
+  return [{ type: 'buy', id }];
+}
+/** 포인트 초기화: 쓴 PP를 모두 돌려받는다 */
+export function respec(s: GameState) {
+  let back = 0;
+  for (const d of TREE) { if (d.id === 'hub') continue; for (let l = 0; l < tl(s, d.id); l++) back += Math.ceil(d.cost * d.growth ** l); }
+  s.pp += back; s.tree = { hub: 1 };
+  return back;
+}
+/** 퇴근: PP 지급, 근무 스킬·골드 초기화 */
+export function clockOut(s: GameState) {
+  const pp = ppFor(s);
+  s.pp += pp; s.stats.ppEarned += pp; s.stats.clockOuts += 1;
+  s.stats.bestSession = Math.max(s.stats.bestSession, s.sess.earned);
+  s.sess = { money: startMoney(s), earned: 0, time: 0, lv: {} };
+  s.field = newField();
+  return pp;
+}
+
+// ── 필드 ──
+function pickKind(s: GameState): Kind {
+  const c = power(s).chance, r = Math.random();
+  if (r < c.diamond) return 'diamond';
+  if (r < c.diamond + c.gold) return 'gold';
+  if (r < c.diamond + c.gold + c.crystal) return 'crystal';
+  return 'orb';
+}
+function spawnOne(s: GameState) {
+  const f = s.field, kind = pickKind(s), k = KINDS[kind];
+  let x = 50, y = 70;
+  for (let i = 0; i < 10; i++) {
+    x = k.r + 3 + Math.random() * (FIELD.w - 2 * (k.r + 3)); y = k.r + 3 + Math.random() * (FIELD.h - 2 * (k.r + 3));
+    if (f.objs.every((o) => Math.hypot(o.x - x, o.y - y) > KINDS[o.kind].r + k.r + 1)) break;
+  }
+  f.objs.push({ id: f.nextId++, kind, x, y, hp: k.hp, max: k.hp, frozen: 0 });
+}
+function damage(s: GameState, o: Obj, dmg: number, ev: GameEvent[], crit = false) {
+  if (o.hp <= 0) return;
+  o.hp -= dmg * (o.frozen > 0 ? 1.5 + 0.05 * sl(s, 'ice') : 1);
+  ev.push({ type: 'hit', id: o.id, x: o.x, y: o.y, crit });
+  if (o.hp > 0) return;
+  const f = s.field, k = KINDS[o.kind];
+  const gold = k.value * power(s).value * (f.over > 0 ? 5 : 1);
+  s.sess.money += gold; s.sess.earned += gold; s.stats.totalEarned += gold; s.stats.totalBroken += 1;
+  if (tl(s, 'overload') && f.over <= 0) {
+    f.gauge = Math.min(100, f.gauge + k.gauge);
+    if (f.gauge >= 100) { f.gauge = 0; f.over = power(s).overDur; s.stats.totalOverloads += 1; ev.push({ type: 'overloadStart' }); }
+  }
+  ev.push({ type: 'break', kind: o.kind, x: o.x, y: o.y, gold });
+}
+const near = (f: Field, x: number, y: number, r: number) => f.objs.filter((o) => o.hp > 0 && Math.hypot(o.x - x, o.y - y) <= r + KINDS[o.kind].r);
+const randomObj = (f: Field) => { const a = f.objs.filter((o) => o.hp > 0); return a[Math.floor(Math.random() * a.length)]; };
+
+function brush(s: GameState, x: number, y: number, dmg: number, ev: GameEvent[]) {
+  const p = power(s);
+  for (const o of near(s.field, x, y, p.brush)) { const crit = Math.random() < p.crit; damage(s, o, dmg * (crit ? 3 : 1), ev, crit); }
+}
+
+/** 시간 기반 갱신 (dt 초, 최대 1초) */
+export function tick(s: GameState, dtRaw: number, ptr: Pointer): GameEvent[] {
   const ev: GameEvent[] = [];
-  const milestone = c === 10 || c === 30 || c === 50 || c === 100 || (c > 100 && c % 100 === 0) ? c : undefined;
-  if (c === 10) g += clickPower(s) * 10; // 10콤보 보너스 골드
-  earn(s, g);
-  addGauge(s, c >= 50 ? 2 : 1);           // 50콤보부터 게이지 2배
-  ev.push({ type: 'click', gold: g, combo: c, milestone });
-  if (milestone && c >= 100) ev.push(...fireAll(s)); // 100콤보: 모든 스킬 즉시 발동
+  if (s.clearedAt) return ev;
+  const dt = Math.min(Math.max(dtRaw, 0), 1), f = s.field, p = power(s);
+  s.sess.time += dt; s.stats.playTime += dt;
+  // 생성
+  const cap = f.over > 0 ? p.maxObjs * 2 : p.maxObjs;
+  f.spawn += dt * p.spawnPerSec * (f.over > 0 ? 3 : 1);
+  if (f.objs.length === 0 && f.spawn < 1) f.spawn = 1;
+  while (f.spawn >= 1) { f.spawn -= 1; if (f.objs.length < cap) spawnOne(s); }
+  if (f.spawn > 3) f.spawn = 3;
+  // 문지르기 (손가락 + 자동 브러시)
+  if (ptr?.down) brush(s, ptr.x, ptr.y, p.dps * dt, ev);
+  if (p.auto > 0 && !ptr?.down) {
+    const a = f.auto;
+    if (Math.hypot(a.tx - a.x, a.ty - a.y) < 2) { const t = randomObj(f); if (t) { a.tx = t.x; a.ty = t.y; } }
+    const d = Math.hypot(a.tx - a.x, a.ty - a.y) || 1, sp = Math.min(d, 60 * dt);
+    a.x += ((a.tx - a.x) / d) * sp; a.y += ((a.ty - a.y) / d) * sp;
+    brush(s, a.x, a.y, p.dps * p.auto * dt, ev);
+  }
+  // 자동 스킬
+  const T = f.timers, lv = (id: SessId) => sl(s, id);
+  if (lv('fire')) for (T.fire += dt; T.fire >= 2; T.fire -= 2) {
+    const t = randomObj(f); if (!t) break;
+    const r = 12 + lv('fire') * 0.2;
+    ev.push({ type: 'fire', x: t.x, y: t.y, r });
+    for (const o of near(f, t.x, t.y, r)) damage(s, o, p.dps * 0.6 * lv('fire'), ev);
+    if (tl(s, 'plasma')) chain(s, t, 3, p.dps * 0.3 * lv('fire'), ev);
+  }
+  if (lv('lightning')) for (T.lightning += dt; T.lightning >= 1.2; T.lightning -= 1.2) {
+    const t = randomObj(f); if (!t) break;
+    chain(s, t, 2 + Math.floor(lv('lightning') / 5), p.dps * 0.5 * lv('lightning'), ev);
+  }
+  if (lv('ice')) for (T.ice += dt; T.ice >= 4; T.ice -= 4) { f.objs.forEach((o) => (o.frozen = 3)); ev.push({ type: 'ice' }); }
+  if (lv('dimension')) for (T.dimension += dt; T.dimension >= 6; T.dimension -= 6) {
+    f.bh = { x: 20 + Math.random() * 60, y: 30 + Math.random() * 80, t: 2.5 }; ev.push({ type: 'blackhole', x: f.bh.x, y: f.bh.y });
+  }
+  if (f.bh) {
+    const b = f.bh;
+    for (const o of near(f, b.x, b.y, 35)) {
+      const d = Math.hypot(b.x - o.x, b.y - o.y) || 1, sp = Math.min(d, 25 * dt);
+      o.x += ((b.x - o.x) / d) * sp; o.y += ((b.y - o.y) / d) * sp;
+      damage(s, o, p.dps * 0.8 * lv('dimension') * dt, ev);
+    }
+    if ((b.t -= dt) <= 0) f.bh = null;
+  }
+  f.objs.forEach((o) => { if (o.frozen > 0) o.frozen -= dt; });
+  f.objs = f.objs.filter((o) => o.hp > 0);
+  if (f.over > 0 && (f.over -= dt) <= 0) { f.over = 0; ev.push({ type: 'overloadEnd' }); }
   return ev;
 }
-
-function fireAll(s: GameState): GameEvent[] {
-  return SKILLS.filter((d) => s.skills[d.id].level > 0).map((d) => strike(s, d.id));
-}
-function strike(s: GameState, id: SkillId): GameEvent {
-  const h = hitGold(s, id);
-  const g = h.gold * (s.overload.active > 0 ? CONFIG.overloadGoldMult : 1);
-  earn(s, g); addGauge(s, 0.5);
-  return { type: 'hit', skill: id, gold: g, boosted: h.boosted };
-}
-
-export function buyClick(s: GameState): GameEvent[] {
-  const c = clickCost(s);
-  if (s.player.gold < c) return [];
-  s.player.gold -= c; s.player.clickLevel += 1;
-  return [{ type: 'buy', skill: 'click', level: s.player.clickLevel }];
-}
-export function buySkill(s: GameState, id: SkillId): GameEvent[] {
-  const sk = s.skills[id], c = skillCost(s, id);
-  if (sk.level >= SKILL[id].maxLevel || s.player.gold < c) return [];
-  s.player.gold -= c; sk.level += 1; s.stats.totalSkillsPurchased += 1;
-  if (sk.level === 1) sk.timer = SKILL[id].interval * 0.8; // 사자마자 곧 첫 발동
-  return [{ type: 'buy', skill: id, level: sk.level }];
-}
-export function startOverload(s: GameState): GameEvent[] {
-  if (s.overload.gauge < 100 || s.overload.active > 0) return [];
-  s.overload.gauge = 0; s.overload.active = CONFIG.overloadDuration; s.overload.earned = 0; s.stats.totalOverloads += 1;
-  return [{ type: 'overloadStart' }, ...fireAll(s)]; // 전체 스킬 동시 발동
-}
-
-/** 프레임과 무관한 시간 기반 갱신. dt는 초 단위, 1초로 제한(백그라운드 복귀 시 폭주 방지). */
-export function tick(s: GameState, dtRaw: number): GameEvent[] {
-  const dt = Math.min(Math.max(dtRaw, 0), 1);
-  const ev: GameEvent[] = [];
-  s.stats.totalPlayTime += dt;
-  if (s.combo.count > 0 && (s.combo.timer -= dt) <= 0) s.combo.count = 0;
-  const speed = s.overload.active > 0 ? 2 : 1;
-  for (const d of SKILLS) {
-    const sk = s.skills[d.id];
-    if (!sk.level) continue;
-    sk.timer += dt * speed;
-    const iv = interval(s, d.id);
-    for (let n = 0; sk.timer >= iv && n < 5; n++) { sk.timer -= iv; ev.push(strike(s, d.id)); }
-    if (sk.timer >= iv) sk.timer = 0;
+function chain(s: GameState, from: Obj, n: number, dmg: number, ev: GameEvent[]) {
+  const pts = [{ x: from.x, y: from.y }], hit = new Set<number>();
+  let cur: Obj | undefined = from;
+  for (let i = 0; i < n && cur; i++) {
+    hit.add(cur.id); damage(s, cur, dmg, ev);
+    const c: Obj = cur;
+    cur = s.field.objs.filter((o) => o.hp > 0 && !hit.has(o.id)).sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0];
+    if (cur) pts.push({ x: cur.x, y: cur.y });
   }
-  if (s.overload.active > 0 && (s.overload.active -= dt) <= 0) {
-    s.overload.active = 0;
-    ev.push({ type: 'overloadEnd', earned: s.overload.earned });
-  }
-  return ev;
+  ev.push({ type: 'lightning', pts: [{ x: from.x, y: -10 }, ...pts] });
 }
 
-/** 오프라인 수익: 마지막 플레이 이후 시간 × 초당 획득량 (최대 8시간). 시계를 되돌린 경우 0. */
-export function offlineGold(s: GameState, now: number) {
-  const sec = (now - s.metadata.lastPlayedAt) / 1000;
-  if (!(sec > 0)) return { sec: 0, gold: 0 };
-  const t = Math.min(sec, CONFIG.offlineMaxSec);
-  return { sec: t, gold: gps(s) * t };
-}
-/** 받은 즉시 lastPlayedAt을 갱신해 중복 수령을 막는다. */
-export function claimOffline(s: GameState, now: number, cap = Infinity) {
-  const g = Math.min(offlineGold(s, now).gold, cap);
-  if (g > 0) earn(s, g);
-  s.metadata.lastPlayedAt = now;
-  return g;
-}
-
-/** 저장 데이터 검증·마이그레이션. 이상하면 null */
+// ── 저장 ──
+export function serialize(s: GameState) { const { field: _f, ...rest } = s; void _f; return rest; }
 export function restore(raw: unknown): GameState | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Partial<GameState>;
-  if (r.version !== SAVE_VERSION || !r.player || !r.skills || typeof r.player.gold !== 'number' || !isFinite(r.player.gold)) return null;
-  const base = newGame(r.metadata?.createdAt);
-  const s: GameState = { ...base, ...r, player: { ...base.player, ...r.player }, stats: { ...base.stats, ...r.stats }, combo: { count: 0, timer: 0 },
-    overload: { ...base.overload, ...r.overload, active: 0, earned: 0 }, settings: { ...base.settings, ...r.settings }, metadata: { ...base.metadata, ...r.metadata },
-    skills: { ...base.skills } };
-  for (const d of SKILLS) { const lv = Number(r.skills[d.id]?.level) || 0; s.skills[d.id] = { level: Math.max(0, Math.min(d.maxLevel, Math.floor(lv))), timer: 0 }; }
-  return s;
+  if (r.version !== SAVE_VERSION || typeof r.pp !== 'number' || !r.sess || !isFinite(r.sess.money)) return null;
+  const b = newGame(r.metadata?.createdAt);
+  const clampLv = <T extends string>(src: Partial<Record<T, number>> | undefined, defs: { id: T; max: number }[]) => {
+    const o: Partial<Record<T, number>> = {};
+    for (const d of defs) { const v = Math.floor(Number(src?.[d.id]) || 0); if (v > 0) o[d.id] = Math.min(d.max, v); }
+    return o;
+  };
+  return {
+    ...b, pp: Math.max(0, r.pp), clearedAt: r.clearedAt ?? null,
+    tree: { ...clampLv(r.tree, TREE), hub: 1 },
+    sess: { money: Math.max(0, r.sess.money), earned: Math.max(0, r.sess.earned || 0), time: r.sess.time || 0, lv: clampLv(r.sess.lv, SESS) },
+    stats: { ...b.stats, ...r.stats }, settings: { ...b.settings, ...r.settings }, metadata: { ...b.metadata, ...r.metadata },
+  };
 }
 
-const UNITS = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc'];
+const UNITS = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi'];
 export function fmt(n: number): string {
   if (!isFinite(n)) return '∞';
   if (n < 1000) return n < 10 && n % 1 ? n.toFixed(1) : Math.floor(n).toString();
-  const e = Math.min(UNITS.length - 1, Math.floor(Math.log10(n) / 3));
-  const v = n / 1000 ** e;
+  const e = Math.min(UNITS.length - 1, Math.floor(Math.log10(n) / 3)), v = n / 1000 ** e;
   return (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)) + UNITS[e];
+}
+/** 한국식 큰 금액: 1조 2,300억 */
+export function won(n: number) {
+  if (n >= 1e12) return `${Math.floor(n / 1e12).toLocaleString()}조`;
+  if (n >= 1e8) return `${Math.floor(n / 1e8).toLocaleString()}억`;
+  if (n >= 1e4) return `${Math.floor(n / 1e4).toLocaleString()}만`;
+  return Math.floor(n).toLocaleString();
 }

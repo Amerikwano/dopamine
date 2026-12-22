@@ -4,7 +4,7 @@ export interface StorageAdapter {
   save(data: unknown): Promise<void>;
   clear(): Promise<void>;
 }
-const KEY = 'dopamine-save-v1';
+const KEY = 'dopamine-save-v2';
 export const webStorage: StorageAdapter = {
   async load() { try { const t = localStorage.getItem(KEY); return t ? JSON.parse(t) : null; } catch { return null; } },
   async save(d) { try { localStorage.setItem(KEY, JSON.stringify(d)); localStorage.setItem(KEY + '-backup', JSON.stringify(d)); } catch { /* 저장 공간 없음 등 */ } },

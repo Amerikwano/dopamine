@@ -1,161 +1,148 @@
-/** Phaser 렌더링: 에너지 코어, 클릭 파티클, 스킬 이펙트, 오버로드 연출. 게임 규칙은 없다(Game Core 담당). */
+/** Phaser 렌더링: 필드의 오브, 문지르기 궤적, 스킬 이펙트. 게임 규칙은 없다(Game Core 담당). */
 import Phaser from 'phaser';
-import { SKILL, type SkillId } from '../data/skills';
+import { FIELD, KINDS, type Kind } from '../data/content';
 import { fmt, type GameEvent } from './core/engine';
-import { onGameEvent, useGame } from '../store/gameStore';
+import { onGameEvent, pointer, useGame } from '../store/gameStore';
 
-const PINK = 0xff4fd8, PURPLE = 0x8b5cff, GOLD = 0xffd34d;
+const PINK = 0xff4fd8, GOLD = 0xffd34d;
 
-export class CoreScene extends Phaser.Scene {
-  private core!: Phaser.GameObjects.Container;
-  private glow!: Phaser.GameObjects.Image;
-  private ring!: Phaser.GameObjects.Graphics;
-  private comboText!: Phaser.GameObjects.Text;
+export class FieldScene extends Phaser.Scene {
+  private sprites = new Map<number, { img: Phaser.GameObjects.Image; ring: Phaser.GameObjects.Graphics; flash: number }>();
+  private trail: { x: number; y: number; t: number }[] = [];
+  private fx!: Phaser.GameObjects.Graphics;
   private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
-  private r = 80; private cx = 0; private cy = 0; private t = 0; private overload = false;
+  private k = 1; private ox = 0; private oy = 0; private now = 0;
   private off?: () => void;
 
-  constructor() { super('core'); }
+  constructor() { super('field'); }
+
+  private shape(key: Kind) {
+    const g = this.make.graphics({}, false), c = KINDS[key].color, S = 64, m = S / 2;
+    for (let i = 30; i > 0; i -= 3) { g.fillStyle(c, 0.03 + (1 - i / 30) * 0.05); g.fillCircle(m, m, i + 2); }
+    g.fillStyle(c, 1); g.lineStyle(3, 0xffffff, 0.85);
+    if (key === 'orb') { g.fillCircle(m, m, 18); g.strokeCircle(m, m, 18); g.fillStyle(0xffffff, 0.8); g.fillCircle(m - 6, m - 6, 5); }
+    else if (key === 'crystal') { const p = [m, 8, m + 16, m, m, S - 8, m - 16, m]; g.fillPoints(toPts(p), true); g.strokePoints(toPts(p), true); }
+    else if (key === 'gold') { const p: number[] = []; for (let i = 0; i < 6; i++) { const a = (Math.PI / 3) * i + Math.PI / 6; p.push(m + Math.cos(a) * 21, m + Math.sin(a) * 21); } g.fillPoints(toPts(p), true); g.strokePoints(toPts(p), true); g.fillStyle(0xfff3b0, 1); g.fillCircle(m, m, 8); }
+    else { const p = [m - 18, m - 6, m - 9, m - 16, m + 9, m - 16, m + 18, m - 6, m, m + 20]; g.fillPoints(toPts(p), true); g.strokePoints(toPts(p), true); g.lineStyle(2, 0xffffff, 0.6); g.lineBetween(m - 18, m - 6, m + 18, m - 6); }
+    g.generateTexture(key, S, S); g.destroy();
+  }
 
   create() {
     const g = this.make.graphics({}, false);
-    g.fillStyle(0xffffff); g.fillCircle(8, 8, 8); g.generateTexture('dot', 16, 16); g.clear();
-    for (let i = 32; i > 0; i -= 2) { g.fillStyle(0xffffff, 0.04 + (1 - i / 32) * 0.08); g.fillCircle(32, 32, i); }
-    g.generateTexture('soft', 64, 64); g.destroy();
+    g.fillStyle(0xffffff); g.fillCircle(8, 8, 8); g.generateTexture('dot', 16, 16); g.destroy();
+    (Object.keys(KINDS) as Kind[]).forEach((k) => this.shape(k));
+    this.fx = this.add.graphics().setDepth(5).setBlendMode(Phaser.BlendModes.ADD);
+    this.sparks = this.add.particles(0, 0, 'dot', { lifespan: 550, speed: { min: 80, max: 320 }, scale: { start: 0.5, end: 0 }, blendMode: 'ADD', emitting: false }).setDepth(6);
 
-    this.glow = this.add.image(0, 0, 'soft').setTint(PURPLE).setBlendMode(Phaser.BlendModes.ADD);
-    const body = this.add.graphics();
-    this.core = this.add.container(0, 0, [body]);
-    this.ring = this.add.graphics().setBlendMode(Phaser.BlendModes.ADD);
-    this.comboText = this.add.text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontSize: '22px', fontStyle: '900', color: '#ff7ae6', stroke: '#1a0b2e', strokeThickness: 6 }).setOrigin(0.5).setAlpha(0);
-    this.sparks = this.add.particles(0, 0, 'dot', { lifespan: 600, speed: { min: 120, max: 380 }, scale: { start: 0.6, end: 0 }, blendMode: 'ADD', emitting: false });
-
-    const drawBody = () => {
-      body.clear();
-      const r = this.r;
-      for (let i = 6; i >= 1; i--) { body.fillStyle(i % 2 ? PURPLE : PINK, 0.12 + (6 - i) * 0.05); body.fillCircle(0, 0, r * (0.55 + i * 0.08)); }
-      body.fillStyle(0xffffff, 0.95); body.fillCircle(0, 0, r * 0.28);
-      body.lineStyle(3, 0xffffff, 0.6); body.strokeCircle(0, 0, r);
-    };
     const layout = () => {
       const { width: w, height: h } = this.scale;
-      this.cx = w / 2; this.cy = h * 0.48; this.r = Math.min(w, h) * 0.2;
-      this.core.setPosition(this.cx, this.cy); this.glow.setPosition(this.cx, this.cy).setScale((this.r * 3.2) / 64);
-      this.comboText.setPosition(this.cx, this.cy - this.r - 46);
-      drawBody();
+      this.k = Math.min(w / FIELD.w, h / FIELD.h); this.ox = (w - FIELD.w * this.k) / 2; this.oy = (h - FIELD.h * this.k) / 2;
     };
     layout(); this.scale.on('resize', layout);
 
-    // 클릭 대상: 코어(여유 있는 반경)
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      if (Phaser.Math.Distance.Between(p.x, p.y, this.cx, this.cy) <= this.r * 1.35) useGame.getState().tap({ x: p.x, y: p.y });
-    });
-    this.off = onGameEvent((e, pos) => this.onEvent(e, pos));
-    this.events.once('shutdown', () => this.off?.());
-    this.tweens.add({ targets: this.glow, alpha: { from: 0.7, to: 1 }, duration: 1200, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    const toField = (p: Phaser.Input.Pointer) => ({ x: (p.x - this.ox) / this.k, y: (p.y - this.oy) / this.k });
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { pointer.cur = { down: true, ...toField(p) }; this.trail.push({ x: p.x, y: p.y, t: this.now }); });
+    // 클릭하지 않아도 마우스·손가락이 있는 위치의 오브를 수집한다
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => { if (p.isDown || !p.wasTouch) { pointer.cur = { down: true, ...toField(p) }; this.trail.push({ x: p.x, y: p.y, t: this.now }); } });
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => { if (p.wasTouch) pointer.cur = null; });
+    const out = () => { pointer.cur = null; };
+    this.input.on('pointerupoutside', out); this.input.on('gameout', out);
+
+    this.off = onGameEvent((e) => this.onEvent(e));
+    this.events.once('shutdown', () => { this.off?.(); pointer.cur = null; });
+    this.events.once('destroy', () => { this.off?.(); pointer.cur = null; });
   }
 
+  private X = (x: number) => this.ox + x * this.k;
+  private Y = (y: number) => this.oy + y * this.k;
   private get low() { return useGame.getState().game.settings.quality === 'low'; }
 
-  update(_: number, dms: number) {
-    this.t += dms / 1000;
-    const s = useGame.getState().game;
-    const owned = (Object.keys(SKILL) as SkillId[]).filter((k) => s.skills[k].level > 0);
-    this.ring.clear();
-    // 보유 스킬마다 코어를 도는 궤도 — 스킬을 살수록 코어가 화려해진다
-    owned.forEach((k, i) => {
-      const rr = this.r * (1.15 + i * 0.12), a = this.t * (0.8 + i * 0.35) * (i % 2 ? -1 : 1) * (this.overload ? 3 : 1);
-      this.ring.lineStyle(2 + s.skills[k].level * 0.25, SKILL[k].color, 0.75);
-      this.ring.beginPath(); this.ring.arc(this.cx, this.cy, rr, a, a + 0.6 + s.skills[k].level * 0.12); this.ring.strokePath();
-      this.ring.fillStyle(SKILL[k].color, 1); this.ring.fillCircle(this.cx + Math.cos(a) * rr, this.cy + Math.sin(a) * rr, 3 + s.skills[k].level * 0.3);
-    });
-    this.core.rotation += (dms / 1000) * (this.overload ? 2 : 0.3);
-    if (s.combo.count < 2 && this.comboText.alpha > 0) this.comboText.setAlpha(Math.max(0, this.comboText.alpha - dms / 300));
-  }
-
-  private popup(x: number, y: number, text: string, color: string, size = 20) {
-    const t = this.add.text(x, y, text, { fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, fontStyle: '800', color, stroke: '#0b0620', strokeThickness: 4 }).setOrigin(0.5);
-    this.tweens.add({ targets: t, y: y - 70, alpha: 0, duration: 900, ease: 'Cubic.out', onComplete: () => t.destroy() });
-  }
-  private burst(x: number, y: number, color: number, n: number) {
-    this.sparks.setParticleTint(color); this.sparks.explode(this.low ? Math.ceil(n / 3) : n, x, y);
-  }
-  private around(dist = 1) { const a = Math.random() * Math.PI * 2, d = this.r * dist * (0.6 + Math.random() * 0.6); return { x: this.cx + Math.cos(a) * d, y: this.cy + Math.sin(a) * d }; }
-
-  private onEvent(e: GameEvent, pos?: { x: number; y: number }) {
-    if (e.type === 'click') {
-      const p = pos ?? { x: this.cx, y: this.cy };
-      this.tweens.killTweensOf(this.core); this.core.setScale(0.9);
-      this.tweens.add({ targets: this.core, scale: 1, duration: 160, ease: 'Back.out' });
-      this.burst(p.x, p.y, e.combo >= 30 ? GOLD : PINK, 10 + Math.min(e.combo, 40));
-      this.popup(p.x + Phaser.Math.Between(-20, 20), p.y - 20, `+${fmt(e.gold)}`, '#ffd34d', 18 + Math.min(e.combo / 10, 10));
-      if (e.combo >= 2) {
-        const m = e.combo >= 100 ? 2 : e.combo >= 30 ? 1.5 : e.combo >= 10 ? 1.2 : 1;
-        this.comboText.setText(`${e.combo} COMBO${m > 1 ? `  ×${m}` : ''}`).setAlpha(1).setScale(1.25);
-        this.tweens.add({ targets: this.comboText, scale: 1, duration: 150 });
+  update(time: number) {
+    this.now = time;
+    const s = useGame.getState().game, f = s.field, seen = new Set<number>();
+    // 오브 동기화
+    for (const o of f.objs) {
+      seen.add(o.id);
+      let sp = this.sprites.get(o.id);
+      const size = KINDS[o.kind].r * 2.6 * this.k;
+      if (!sp) {
+        const img = this.add.image(this.X(o.x), this.Y(o.y), o.kind).setDisplaySize(size, size).setScale(0);
+        this.tweens.add({ targets: img, scale: size / 64, duration: 220, ease: 'Back.out' });
+        sp = { img, ring: this.add.graphics(), flash: 0 }; this.sprites.set(o.id, sp);
       }
-      if (e.milestone) { this.cameras.main.shake(150, 0.006); this.burst(this.cx, this.cy, GOLD, 60); this.popup(this.cx, this.cy + this.r + 30, `${e.milestone} COMBO!`, '#ff7ae6', 28); }
-    } else if (e.type === 'hit') this.skillFx(e.skill, e.gold, e.boosted !== null);
-    else if (e.type === 'buy' && e.skill !== 'click') {
-      this.burst(this.cx, this.cy, SKILL[e.skill].color, 80); this.cameras.main.flash(200, 255, 255, 255, false);
-      this.skillFx(e.skill, 0, false);
-    } else if (e.type === 'buy') this.burst(this.cx, this.cy, PINK, 40);
-    else if (e.type === 'overloadStart') {
-      this.overload = true;
-      const cam = this.cameras.main; cam.flash(400, 255, 80, 220); cam.shake(600, 0.015); cam.zoomTo(1.12, 400);
-      this.glow.setTint(PINK);
-      const t = this.add.text(this.cx, this.cy, 'DOPAMINE\nOVERLOAD', { fontFamily: 'system-ui, sans-serif', fontSize: '40px', fontStyle: '900', color: '#ffffff', align: 'center', stroke: '#ff4fd8', strokeThickness: 8 }).setOrigin(0.5).setScale(0.3);
-      this.tweens.add({ targets: t, scale: 1.1, alpha: { from: 1, to: 0 }, duration: 1400, ease: 'Cubic.out', onComplete: () => t.destroy() });
-      for (let i = 0; i < 6; i++) this.time.delayedCall(i * 120, () => { const p = this.around(1.6); this.burst(p.x, p.y, [PINK, GOLD, PURPLE][i % 3], 50); });
-    } else if (e.type === 'overloadEnd') {
-      this.overload = false; this.cameras.main.zoomTo(1, 400); this.glow.setTint(PURPLE);
+      const { img, ring } = sp;
+      img.setPosition(this.X(o.x), this.Y(o.y));
+      const hit = time - sp.flash < 70;
+      img.setTint(hit ? 0xffffff : o.frozen > 0 ? 0xbff8ff : 0xffffff).setAlpha(hit ? 0.75 : 1);
+      if (hit) img.setPosition(img.x + Phaser.Math.Between(-2, 2), img.y + Phaser.Math.Between(-2, 2));
+      img.rotation += o.kind === 'orb' ? 0 : 0.01;
+      ring.clear();
+      if (o.hp < o.max) { // 체력 링
+        ring.lineStyle(3, 0xffffff, 0.25); ring.strokeCircle(img.x, img.y, size * 0.48);
+        ring.lineStyle(3, KINDS[o.kind].color, 1); ring.beginPath(); ring.arc(img.x, img.y, size * 0.48, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * o.hp) / o.max); ring.strokePath();
+      }
+      if (o.frozen > 0) { ring.lineStyle(2, 0x8ff3ff, 0.8); ring.strokeCircle(img.x, img.y, size * 0.56); }
+    }
+    for (const [id, sp] of this.sprites) if (!seen.has(id)) { sp.img.destroy(); sp.ring.destroy(); this.sprites.delete(id); }
+
+    // 문지르기 궤적 + 브러시
+    this.fx.clear();
+    this.trail = this.trail.filter((p) => time - p.t < 220);
+    const brushR = (6 + (s.sess.lv.brush ?? 0) + 2 * (s.tree.brush ?? 0)) * this.k;
+    for (let i = 1; i < this.trail.length; i++) {
+      const a = this.trail[i - 1], b = this.trail[i], life = 1 - (time - b.t) / 220;
+      this.fx.lineStyle(brushR * 1.2 * life, f.over > 0 ? GOLD : PINK, 0.35 * life); this.fx.lineBetween(a.x, a.y, b.x, b.y);
+    }
+    if (pointer.cur?.down) { this.fx.lineStyle(2, 0xffffff, 0.7); this.fx.strokeCircle(this.X(pointer.cur.x), this.Y(pointer.cur.y), brushR); }
+    if ((s.tree.auto ?? 0) > 0 && !pointer.cur?.down) { // 자동 브러시
+      this.fx.fillStyle(0x7cc8ff, 0.18); this.fx.fillCircle(this.X(f.auto.x), this.Y(f.auto.y), brushR * 0.8);
+      this.fx.lineStyle(2, 0x7cc8ff, 0.7); this.fx.strokeCircle(this.X(f.auto.x), this.Y(f.auto.y), brushR * 0.8);
+    }
+    if (f.bh) { // 블랙홀
+      const r = 35 * this.k, x = this.X(f.bh.x), y = this.Y(f.bh.y);
+      for (let i = 0; i < 4; i++) { const a = time / 200 + (i * Math.PI) / 2; this.fx.lineStyle(3, 0xb26bff, 0.6); this.fx.beginPath(); this.fx.arc(x, y, r * (0.3 + i * 0.17), a, a + 2); this.fx.strokePath(); }
+      this.fx.fillStyle(0x000000, 0.9); this.fx.fillCircle(x, y, 6 * this.k);
     }
   }
 
-  private skillFx(id: SkillId, gold: number, boosted: boolean) {
-    const c = SKILL[id].color, cam = this.cameras.main;
-    const label = () => gold > 0 && this.popup(this.cx + Phaser.Math.Between(-this.r, this.r), this.cy - this.r * 0.6, `+${fmt(gold)}`, SKILL[id].css, 15);
-    if (id === 'fire') {
-      const p = this.around(1.2); this.burst(p.x, p.y, c, 30); this.burst(p.x, p.y, GOLD, 10);
-      const f = this.add.circle(p.x, p.y, 6, c, 0.9).setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({ targets: f, radius: 46, alpha: 0, duration: 380, onComplete: () => f.destroy() });
-      if (boosted) this.bolt(p.x, p.y - 160, p.x, p.y, 0xff9de9); // 플라즈마
-    } else if (id === 'lightning') {
-      const tx = this.cx + Phaser.Math.Between(-this.r, this.r) * 0.6;
-      this.bolt(tx + Phaser.Math.Between(-80, 80), 0, tx, this.cy, c);
-      if (boosted) this.bolt(this.cx - this.r * 2, this.cy, this.cx + this.r * 2, this.cy, 0x8ff3ff); // 초전도 연쇄
-      this.burst(tx, this.cy, c, 16);
-    } else if (id === 'ice') {
-      const ring = this.add.circle(this.cx, this.cy, this.r, 0, 0).setStrokeStyle(4, c, 1);
-      this.tweens.add({ targets: ring, scale: 2.2, alpha: 0, duration: 700, ease: 'Cubic.out', onComplete: () => ring.destroy() });
-      for (let i = 0; i < 6; i++) { const p = this.around(1.4); this.burst(p.x, p.y, c, 5); }
-    } else if (id === 'dimension') {
-      const p = this.around(1.1);
-      const ring = this.add.circle(p.x, p.y, this.r * 1.2, 0, 0).setStrokeStyle(5, c, 1);
-      this.tweens.add({ targets: ring, scale: 0.05, duration: 320, ease: 'Cubic.in', onComplete: () => {
-        ring.destroy(); this.burst(p.x, p.y, c, 60); if (boosted) this.burst(p.x, p.y, 0xff5a36, 40); cam.shake(180, 0.008);
-      } });
-    } else {
-      const beam = this.add.rectangle(this.cx, this.cy / 2, this.r * 0.8, this.cy + this.r, c, 0.55).setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({ targets: beam, scaleX: 0.05, alpha: 0, duration: 650, ease: 'Cubic.in', onComplete: () => beam.destroy() });
-      this.burst(this.cx, this.cy, c, 70);
-    }
-    label();
+  private popup(x: number, y: number, text: string, color: string, size = 16) {
+    const t = this.add.text(x, y, text, { fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, fontStyle: '800', color, stroke: '#0b0620', strokeThickness: 4 }).setOrigin(0.5).setDepth(8);
+    this.tweens.add({ targets: t, y: y - 50, alpha: 0, duration: 800, ease: 'Cubic.out', onComplete: () => t.destroy() });
   }
+  private burst(x: number, y: number, color: number, n: number) { this.sparks.setParticleTint(color); this.sparks.explode(this.low ? Math.ceil(n / 3) : n, x, y); }
 
-  private bolt(x1: number, y1: number, x2: number, y2: number, color: number) {
-    const g = this.add.graphics().setBlendMode(Phaser.BlendModes.ADD);
-    const seg = 8; g.lineStyle(3, color, 1); g.beginPath(); g.moveTo(x1, y1);
-    for (let i = 1; i < seg; i++) g.lineTo(x1 + ((x2 - x1) * i) / seg + Phaser.Math.Between(-18, 18), y1 + ((y2 - y1) * i) / seg + Phaser.Math.Between(-10, 10));
-    g.lineTo(x2, y2); g.strokePath();
-    this.tweens.add({ targets: g, alpha: 0, duration: 220, onComplete: () => g.destroy() });
+  private onEvent(e: GameEvent) {
+    if (e.type === 'hit') { const sp = this.sprites.get(e.id); if (sp) sp.flash = this.now; if (e.crit && Math.random() < 0.3) this.popup(this.X(e.x), this.Y(e.y) - 14, '크리!', '#ffffff', 12); }
+    else if (e.type === 'break') {
+      const k = KINDS[e.kind], x = this.X(e.x), y = this.Y(e.y);
+      this.burst(x, y, k.color, e.kind === 'orb' ? 14 : 40); if (e.kind !== 'orb') this.burst(x, y, GOLD, 20);
+      this.popup(x, y, `+${fmt(e.gold)}`, e.kind === 'orb' ? '#ffd34d' : k.css, e.kind === 'orb' ? 15 : 20);
+      if (e.kind === 'diamond') this.cameras.main.shake(160, 0.008);
+    } else if (e.type === 'fire') {
+      const x = this.X(e.x), y = this.Y(e.y), c = this.add.circle(x, y, 4, 0xff5a36, 0.8).setBlendMode(Phaser.BlendModes.ADD).setDepth(4);
+      this.tweens.add({ targets: c, radius: e.r * this.k, alpha: 0, duration: 380, onComplete: () => c.destroy() });
+      this.burst(x, y, 0xff5a36, 26);
+    } else if (e.type === 'lightning') {
+      const g = this.add.graphics().setBlendMode(Phaser.BlendModes.ADD).setDepth(7);
+      g.lineStyle(3, 0x9fdcff, 1); g.beginPath(); g.moveTo(this.X(e.pts[0].x), this.Y(e.pts[0].y));
+      for (let i = 1; i < e.pts.length; i++) {
+        const a = e.pts[i - 1], b = e.pts[i];
+        for (let j = 1; j <= 4; j++) g.lineTo(this.X(a.x + ((b.x - a.x) * j) / 4) + (j < 4 ? Phaser.Math.Between(-8, 8) : 0), this.Y(a.y + ((b.y - a.y) * j) / 4) + (j < 4 ? Phaser.Math.Between(-6, 6) : 0));
+      }
+      g.strokePath(); this.tweens.add({ targets: g, alpha: 0, duration: 220, onComplete: () => g.destroy() });
+    } else if (e.type === 'ice') {
+      const { width: w, height: h } = this.scale, r = this.add.rectangle(w / 2, h / 2, w, h, 0x8ff3ff, 0.18).setDepth(3);
+      this.tweens.add({ targets: r, alpha: 0, duration: 600, onComplete: () => r.destroy() });
+    } else if (e.type === 'blackhole') this.cameras.main.shake(200, 0.006);
+    else if (e.type === 'overloadStart') { this.cameras.main.flash(400, 255, 80, 220); this.cameras.main.shake(500, 0.012); }
   }
 }
+function toPts(a: number[]) { const p: Phaser.Math.Vector2[] = []; for (let i = 0; i < a.length; i += 2) p.push(new Phaser.Math.Vector2(a[i], a[i + 1])); return p; }
 
 export function startPhaser(parent: HTMLElement) {
   return new Phaser.Game({
     type: Phaser.AUTO, parent, transparent: true,
     scale: { mode: Phaser.Scale.RESIZE, width: parent.clientWidth, height: parent.clientHeight },
-    scene: [CoreScene], audio: { noAudio: true }, banner: false,
+    scene: [FieldScene], audio: { noAudio: true }, banner: false, input: { activePointers: 1 },
   });
 }
