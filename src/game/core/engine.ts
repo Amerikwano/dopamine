@@ -68,12 +68,12 @@ export function power(s: GameState) {
       crystal: sl(s, 'crystal') ? 0.04 + 0.02 * rare : 0,
       gold: sl(s, 'gold') ? 0.01 + 0.008 * rare : 0,
       diamond: sl(s, 'diamond') ? 0.002 + 0.003 * rare : 0,
-      twin: sl(s, 'gold') ? 0 : 0.05, // 상위 오브가 열리면 가치 낮은 특수 오브는 사라짐
-      runner: sl(s, 'gold') ? 0 : 0.04,
+      twin: 0.05,
+      runner: 0.04,
       fever: sl(s, 'spawn') ? 0.008 : 0,
       rainbow: sl(s, 'lightning') ? 0.005 : 0,
       chest: sl(s, 'gold') ? 0.003 + 0.0005 * rare : 0,
-      bomb: sl(s, 'fire') && !sl(s, 'diamond') ? 0.03 : 0,
+      bomb: sl(s, 'fire') ? 0.03 : 0,
       star: rare ? 0.003 + 0.0005 * rare : 0,
       cosmic: sl(s, 'divine') ? 0.0005 + 0.0002 * rare : 0,
     },
@@ -167,8 +167,8 @@ function pickKind(s: GameState): Kind {
   return base;
 }
 /** 진행도 0~1: 퇴근할수록(스테이지가 올라갈수록) 커짐 */
-/** 기본으로 깔리는 오브: 상위 오브를 해금하면 하위 오브는 더 이상 안 나옴 */
-export const filler = (s: GameState): Kind => (sl(s, 'diamond') ? 'gold' : sl(s, 'gold') ? 'crystal' : 'orb');
+/** 기본으로 깔리는 오브 */
+export const filler = (_s: GameState): Kind => 'orb';
 export const stage = (s: GameState) => Math.min(1, s.stats.clockOuts / 20);
 /** 오브 크기: 기본 방울은 스테이지마다 작아지고, 희귀 오브는 크게 */
 export function radius(s: GameState, kind: Kind) {
@@ -212,7 +212,7 @@ function damage(s: GameState, o: Obj, dmg: number, ev: GameEvent[], crit = false
     for (const t of f.objs) if (t !== o && t.hp > 0) damage(s, t, power(s).dps * 0.3, ev);
   }
   if (o.kind === 'chest') { // 보석이 쏟아짐
-    const loot: Kind[] = filler(s) === 'gold' ? ['gold', 'gold', 'gold', 'diamond'] : ['crystal', 'crystal', 'crystal', 'gold'];
+    const loot: Kind[] = ['crystal', 'crystal', 'crystal', sl(s, 'diamond') ? 'diamond' : 'gold'];
     loot.forEach((kind, i) => { const a = (Math.PI * 2 * i) / loot.length, d = 10;
       spawnOne(s, { kind, x: Math.min(FIELD.w - 8, Math.max(8, o.x + Math.cos(a) * d)), y: Math.min(FIELD.h - 8, Math.max(8, o.y + Math.sin(a) * d)) }); });
   }
