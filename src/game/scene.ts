@@ -136,26 +136,95 @@ export class FieldScene extends Phaser.Scene {
     this.popup(x, y, `+${fmt(gold)}`, big ? k.css : '#ffd34d', big ? 22 : 16);
   }
 
+  /** 잠깐 커졌다 사라지는 도형 */
+  private fade<T extends Phaser.GameObjects.GameObject>(o: T, props: Record<string, unknown>, duration: number, delay = 0) {
+    this.tweens.add({ targets: o, ...props, duration, delay, ease: 'Cubic.out', onComplete: () => o.destroy() }); return o;
+  }
+  private glow(x: number, y: number, r: number, color: number, a = 0.8) { return this.add.circle(x, y, r, color, a).setBlendMode(Phaser.BlendModes.ADD).setDepth(5); }
+
+  /** 화염: 불기둥 폭발 + 화염 고리 3겹 + 불똥 + 연기 */
+  private fireFx(x: number, y: number, r: number) {
+    this.fade(this.glow(x, y, r * 0.3, 0xffffff, 0.95), { scale: 3, alpha: 0 }, 220);
+    [0xffd24a, 0xff7a1a, 0xff2a3a].forEach((c, i) => this.fade(this.glow(x, y, r * 0.25, c, 0.7 - i * 0.15), { scale: (4 + i * 1.4), alpha: 0 }, 420 + i * 120, i * 50));
+    const ring = this.add.circle(x, y, r * 0.3, 0, 0).setStrokeStyle(6, 0xffa13a, 1).setBlendMode(Phaser.BlendModes.ADD).setDepth(6);
+    this.fade(ring, { scale: 4.2, alpha: 0 }, 520);
+    if (!this.low) for (let i = 0; i < 14; i++) { // 불똥 기둥
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4, d = r * (0.8 + Math.random() * 1.6);
+      const f = this.glow(x, y, 3 + Math.random() * 5, i % 3 ? 0xff7a1a : 0xffe066, 1).setDepth(7);
+      this.fade(f, { x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, scale: 0, alpha: 0.2 }, 500 + Math.random() * 400);
+    }
+    for (let i = 0; i < 4; i++) { const sm = this.add.circle(x + Phaser.Math.Between(-12, 12), y, 8 + Math.random() * 8, 0x3a2040, 0.5).setDepth(3); this.fade(sm, { y: y - 50 - Math.random() * 40, scale: 2.5, alpha: 0 }, 900); }
+    this.burst(x, y, 0xff5a36, 50); this.burst(x, y, 0xffd24a, 26);
+    this.cameras.main.shake(120, 0.006);
+  }
+
+  /** 번개: 두꺼운 빛 줄기 + 가지 번개 + 맞은 곳 섬광 + 화면 번쩍 */
+  private boltFx(pts: { x: number; y: number }[]) {
+    const g = this.add.graphics().setBlendMode(Phaser.BlendModes.ADD).setDepth(7);
+    const path: { x: number; y: number }[] = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      for (let j = 1; j <= 6; j++) path.push({ x: a.x + ((b.x - a.x) * j) / 6 + (j < 6 ? Phaser.Math.Between(-14, 14) : 0), y: a.y + ((b.y - a.y) * j) / 6 + (j < 6 ? Phaser.Math.Between(-10, 10) : 0) });
+    }
+    const stroke = (w: number, c: number, al: number) => { g.lineStyle(w, c, al); g.beginPath(); g.moveTo(path[0].x, path[0].y); path.forEach((p) => g.lineTo(p.x, p.y)); g.strokePath(); };
+    stroke(18, 0x3a7bff, 0.25); stroke(9, 0x7cc8ff, 0.6); stroke(3, 0xffffff, 1);
+    if (!this.low) path.forEach((p, i) => { if (i % 3 || Math.random() < 0.4) return; // 가지
+      g.lineStyle(2, 0xbfe6ff, 0.8); g.beginPath(); g.moveTo(p.x, p.y); let q = p;
+      for (let k = 0; k < 3; k++) { q = { x: q.x + Phaser.Math.Between(-22, 22), y: q.y + Phaser.Math.Between(4, 18) }; g.lineTo(q.x, q.y); } g.strokePath();
+    });
+    this.tweens.add({ targets: g, alpha: { from: 1, to: 0 }, duration: 320, ease: 'Quad.in', onComplete: () => g.destroy() });
+    pts.slice(1).forEach((p) => {
+      this.fade(this.glow(p.x, p.y, 10, 0xffffff, 1), { scale: 3.5, alpha: 0 }, 260);
+      const ring = this.add.circle(p.x, p.y, 8, 0, 0).setStrokeStyle(3, 0x9fdcff, 1).setDepth(6); this.fade(ring, { scale: 5, alpha: 0 }, 420);
+      this.burst(p.x, p.y, 0x9fdcff, 22); this.burst(p.x, p.y, 0xffffff, 8);
+    });
+    this.cameras.main.flash(90, 160, 210, 255); this.cameras.main.shake(140, 0.007);
+  }
+
+  /** 빙결: 화면 서리 + 눈꽃 결정이 사방으로 퍼짐 + 얼음 파편 */
+  private iceFx() {
+    const { width: w, height: h } = this.scale;
+    this.fade(this.add.rectangle(w / 2, h / 2, w, h, 0x8ff3ff, 0.35).setDepth(3), { alpha: 0 }, 900);
+    const ring = this.add.circle(w / 2, h / 2, 20, 0, 0).setStrokeStyle(8, 0xcff9ff, 0.9).setBlendMode(Phaser.BlendModes.ADD).setDepth(6);
+    this.fade(ring, { scale: Math.max(w, h) / 18, alpha: 0 }, 700);
+    const n = this.low ? 6 : 16;
+    for (let i = 0; i < n; i++) {
+      const x = Math.random() * w, y = Math.random() * h;
+      const flake = this.add.star(x, y, 6, 3, 12 + Math.random() * 10, 0xdffcff, 0.9).setBlendMode(Phaser.BlendModes.ADD).setDepth(6).setScale(0.2);
+      this.fade(flake, { scale: 1.3, angle: 90, alpha: 0 }, 800 + Math.random() * 400, Math.random() * 200);
+    }
+    this.sprites.forEach((sp) => { this.burst(sp.img.x, sp.img.y, 0xbff8ff, 10); });
+    this.cameras.main.flash(160, 190, 250, 255);
+  }
+
+  /** 차원(블랙홀): 빨려드는 고리 + 보라 소용돌이 입자 + 화면 흔들림 */
+  private holeFx(x: number, y: number) {
+    for (let i = 0; i < 3; i++) {
+      const ring = this.add.circle(x, y, 90 * this.k / 4, 0, 0).setStrokeStyle(5 - i, i % 2 ? 0xffffff : 0xb26bff, 0.9).setBlendMode(Phaser.BlendModes.ADD).setDepth(6).setScale(3);
+      this.fade(ring, { scale: 0.1, alpha: 0.2 }, 600, i * 160);
+    }
+    if (!this.low) for (let i = 0; i < 24; i++) {
+      const a = Math.random() * Math.PI * 2, d = 40 * this.k + Math.random() * 30 * this.k;
+      const pt = this.glow(x + Math.cos(a) * d, y + Math.sin(a) * d, 2 + Math.random() * 3, i % 2 ? 0xb26bff : 0xff4fd8, 1).setDepth(7);
+      this.fade(pt, { x, y, scale: 0.2 }, 500 + Math.random() * 400);
+    }
+    this.fade(this.glow(x, y, 30 * this.k, 0x6a2bff, 0.5), { scale: 0.2, alpha: 0 }, 700);
+    this.cameras.main.shake(300, 0.008);
+  }
+
   private onEvent(e: GameEvent) {
     if (e.type === 'hit') { const sp = this.sprites.get(e.id); if (sp) sp.flash = this.now; if (e.crit && Math.random() < 0.3) this.popup(this.X(e.x), this.Y(e.y) - 14, '크리!', '#ffffff', 12); }
     else if (e.type === 'break') this.pop(e.kind, e.x, e.y, e.gold);
-    else if (e.type === 'fire') {
-      const x = this.X(e.x), y = this.Y(e.y), c = this.add.circle(x, y, 4, 0xff5a36, 0.8).setBlendMode(Phaser.BlendModes.ADD).setDepth(4);
-      this.tweens.add({ targets: c, radius: e.r * this.k, alpha: 0, duration: 380, onComplete: () => c.destroy() });
-      this.burst(x, y, 0xff5a36, 26);
-    } else if (e.type === 'lightning') {
-      const g = this.add.graphics().setBlendMode(Phaser.BlendModes.ADD).setDepth(7);
-      g.lineStyle(3, 0x9fdcff, 1); g.beginPath(); g.moveTo(this.X(e.pts[0].x), this.Y(e.pts[0].y));
-      for (let i = 1; i < e.pts.length; i++) {
-        const a = e.pts[i - 1], b = e.pts[i];
-        for (let j = 1; j <= 4; j++) g.lineTo(this.X(a.x + ((b.x - a.x) * j) / 4) + (j < 4 ? Phaser.Math.Between(-8, 8) : 0), this.Y(a.y + ((b.y - a.y) * j) / 4) + (j < 4 ? Phaser.Math.Between(-6, 6) : 0));
-      }
-      g.strokePath(); this.tweens.add({ targets: g, alpha: 0, duration: 220, onComplete: () => g.destroy() });
-    } else if (e.type === 'ice') {
-      const { width: w, height: h } = this.scale, r = this.add.rectangle(w / 2, h / 2, w, h, 0x8ff3ff, 0.18).setDepth(3);
-      this.tweens.add({ targets: r, alpha: 0, duration: 600, onComplete: () => r.destroy() });
-    } else if (e.type === 'blackhole') this.cameras.main.shake(200, 0.006);
-    else if (e.type === 'overloadStart') { this.cameras.main.flash(400, 255, 80, 220); this.cameras.main.shake(500, 0.012); }
+    else if (e.type === 'fire') this.fireFx(this.X(e.x), this.Y(e.y), e.r * this.k * 1.5);
+    else if (e.type === 'lightning') this.boltFx(e.pts.map((p) => ({ x: this.X(p.x), y: this.Y(p.y) })));
+    else if (e.type === 'ice') this.iceFx();
+    else if (e.type === 'blackhole') this.holeFx(this.X(e.x), this.Y(e.y));
+    else if (e.type === 'overloadStart') {
+      this.cameras.main.flash(500, 255, 80, 220); this.cameras.main.shake(600, 0.016);
+      const { width: w, height: h } = this.scale;
+      [0xff4fd8, 0xffd34d, 0x7cc8ff].forEach((c, i) => { const r = this.add.circle(w / 2, h / 2, 20, 0, 0).setStrokeStyle(10, c, 1).setBlendMode(Phaser.BlendModes.ADD).setDepth(7); this.fade(r, { scale: Math.max(w, h) / 14, alpha: 0 }, 800, i * 120); });
+      this.popup(w / 2, h / 2, 'OVERLOAD!', '#ff9ff0', 40);
+    }
   }
 }
 function toPts(a: number[]) { const p: Phaser.Math.Vector2[] = []; for (let i = 0; i < a.length; i += 2) p.push(new Phaser.Math.Vector2(a[i], a[i + 1])); return p; }
