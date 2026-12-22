@@ -8,7 +8,7 @@ export type Field = {
   timers: { fire: number; lightning: number; ice: number; dimension: number; poison: number };
   bh: { x: number; y: number; t: number } | null;
   auto: { x: number; y: number; tx: number; ty: number };
-  gauge: number; over: number;
+  gauge: number; over: number; fever: number;
 };
 export type GameState = {
   version: number;
@@ -34,9 +34,10 @@ export type GameEvent =
   | { type: 'blackhole'; x: number; y: number }
   | { type: 'overloadStart' } | { type: 'overloadEnd' }
   | { type: 'buy'; id: SessId | TreeId }
-  | { type: 'clear' };
+  | { type: 'clear' }
+  | { type: 'fever' } | { type: 'nova'; x: number; y: number };
 
-const newField = (): Field => ({ objs: [], nextId: 1, spawn: 0, timers: { fire: 0, lightning: 0, ice: 0, dimension: 0, poison: 0 }, bh: null, auto: { x: 50, y: 70, tx: 50, ty: 70 }, gauge: 0, over: 0 });
+const newField = (): Field => ({ objs: [], nextId: 1, spawn: 0, timers: { fire: 0, lightning: 0, ice: 0, dimension: 0, poison: 0 }, bh: null, auto: { x: 50, y: 70, tx: 50, ty: 70 }, gauge: 0, over: 0, fever: 0 });
 
 export function newGame(now = Date.now()): GameState {
   return {
@@ -68,6 +69,10 @@ export function power(s: GameState) {
       gold: sl(s, 'gold') ? 0.01 + 0.008 * rare : 0,
       diamond: sl(s, 'diamond') ? 0.002 + 0.003 * rare : 0,
       twin: 0.05,
+      runner: 0.04,
+      fever: sl(s, 'spawn') ? 0.008 : 0,
+      rainbow: sl(s, 'lightning') ? 0.005 : 0,
+      chest: sl(s, 'gold') ? 0.003 + 0.0005 * rare : 0,
       bomb: sl(s, 'fire') ? 0.03 : 0,
       star: rare ? 0.003 + 0.0005 * rare : 0,
       cosmic: sl(s, 'divine') ? 0.0005 + 0.0002 * rare : 0,
@@ -155,7 +160,7 @@ export function clockOut(s: GameState) {
 function pickKind(s: GameState): Kind {
   const c = power(s).chance;
   let r = Math.random();
-  for (const k of ['cosmic', 'diamond', 'star', 'gold', 'crystal', 'bomb', 'twin'] as const) { if (r < c[k]) return k; r -= c[k]; }
+  for (const k of ['cosmic', 'diamond', 'star', 'chest', 'gold', 'rainbow', 'fever', 'crystal', 'runner', 'bomb', 'twin'] as const) { if (r < c[k]) return k; r -= c[k]; }
   return 'orb';
 }
 function spawnOne(s: GameState, force?: { kind: Kind; x: number; y: number }) {
@@ -174,7 +179,7 @@ function damage(s: GameState, o: Obj, dmg: number, ev: GameEvent[], crit = false
   ev.push({ type: 'hit', id: o.id, x: o.x, y: o.y, crit });
   if (o.hp > 0) return;
   const f = s.field, k = KINDS[o.kind];
-  const gold = k.value * power(s).value * (f.over > 0 ? 5 : 1);
+  const gold = k.value * power(s).value * (f.over > 0 ? 5 : 1) * (f.fever > 0 ? 2 : 1);
   s.sess.money += gold; s.sess.earned += gold; s.stats.totalEarned += gold; s.stats.totalBroken += 1;
   if (sl(s, 'overload') && f.over <= 0) {
     f.gauge = Math.min(100, f.gauge + k.gauge);
@@ -184,6 +189,16 @@ function damage(s: GameState, o: Obj, dmg: number, ev: GameEvent[], crit = false
   if (o.kind === 'twin') for (let i = 0; i < 3; i++) { // 분열: 작은 오브 3개
     const a = (Math.PI * 2 * i) / 3 + Math.random(), d = 7;
     spawnOne(s, { kind: 'orb', x: Math.min(FIELD.w - 6, Math.max(6, o.x + Math.cos(a) * d)), y: Math.min(FIELD.h - 6, Math.max(6, o.y + Math.sin(a) * d)) });
+  }
+  if (o.kind === 'fever') { f.fever = 5; ev.push({ type: 'fever' }); }
+  if (o.kind === 'rainbow') { // 화면 전체 공격
+    ev.push({ type: 'nova', x: o.x, y: o.y });
+    for (const t of f.objs) if (t !== o && t.hp > 0) damage(s, t, power(s).dps * 0.3, ev);
+  }
+  if (o.kind === 'chest') { // 보석이 쏟아짐
+    const loot: Kind[] = ['crystal', 'crystal', 'crystal', 'gold'];
+    loot.forEach((kind, i) => { const a = (Math.PI * 2 * i) / loot.length, d = 10;
+      spawnOne(s, { kind, x: Math.min(FIELD.w - 8, Math.max(8, o.x + Math.cos(a) * d)), y: Math.min(FIELD.h - 8, Math.max(8, o.y + Math.sin(a) * d)) }); });
   }
   if (o.kind === 'bomb') { // 폭발: 주변에 큰 피해
     ev.push({ type: 'fire', x: o.x, y: o.y, r: 18 });
@@ -254,6 +269,12 @@ export function tick(s: GameState, dtRaw: number, ptr: Pointer): GameEvent[] {
   for (const o of f.objs) if (o.poison > 0 && o.hp > 0) { o.poison -= dt; damage(s, o, o.pdps * dt, ev); }
   f.objs.forEach((o) => { if (o.frozen > 0) o.frozen -= dt; if (o.life > 0 && (o.life -= dt) <= 0) { o.hp = 0; ev.push({ type: 'vanish', x: o.x, y: o.y }); } });
   f.objs = f.objs.filter((o) => o.hp > 0);
+  if (f.fever > 0) f.fever = Math.max(0, f.fever - dt);
+  // 도망 방울: 손가락이 가까이 오면 반대로 달아남
+  if (ptr?.down) for (const o of f.objs) if (o.kind === 'runner' && o.frozen <= 0) {
+    const dx = o.x - ptr.x, dy = o.y - ptr.y, d = Math.hypot(dx, dy) || 1;
+    if (d < 22) { const sp = 34 * dt; o.x = Math.min(FIELD.w - 5, Math.max(5, o.x + (dx / d) * sp)); o.y = Math.min(FIELD.h - 5, Math.max(5, o.y + (dy / d) * sp)); }
+  }
   if (f.over > 0 && (f.over -= dt) <= 0) { f.over = 0; ev.push({ type: 'overloadEnd' }); }
   return ev;
 }

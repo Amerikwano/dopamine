@@ -98,6 +98,7 @@ function Work() {
         <DevButton />
         <button className="out" onClick={() => useGame.getState().clockOut()} data-testid="clockout">퇴근<small>+{fmt(ppFor(g))} PP</small></button>
       </header>
+      {g.field.fever > 0 && <div className="fever" data-testid="fever">🔥 FEVER 골드 ×2 · {g.field.fever.toFixed(1)}초</div>}
       {sl(g, 'overload') > 0 && (
         <div className="gauge"><i style={{ width: `${over ? (g.field.over / (6 + 2 * tl(g, 'overT'))) * 100 : g.field.gauge}%` }} className={over ? 'act' : ''} /><span>{over ? `OVERLOAD ${g.field.over.toFixed(1)}초 · 골드 ×5` : '오버로드'}</span></div>
       )}

@@ -31,7 +31,17 @@ describe('근무', () => {
   it('엔딩 취소: 해방을 되돌리고 골드를 돌려받아 계속한다', () => {
     const s = newGame(0); s.clearedAt = 1; s.sess.lv.final = 1; s.sess.money = 5;
     undoClear(s);
-    expect(s.clearedAt).toBeNull(); expect(s.sess.lv.final).toBe(0); expect(s.sess.money).toBe(5 + 1e13);
+    expect(s.clearedAt).toBeNull(); expect(s.sess.lv.final).toBe(0); expect(s.sess.money).toBe(5 + 1e14);
+  });
+  it('새 오브 2: 피버는 골드 ×2, 보물 상자는 보석을 쏟고, 도망 방울은 손가락을 피한다', () => {
+    const s = newGame(0); s.sess.lv = { swipe: 1 }; s.field.spawn = -99;
+    const mk = (id: number, kind: 'fever' | 'chest' | 'runner' | 'orb', x: number, hp = 1) => ({ id, kind, x, y: 70, hp, max: hp, frozen: 0, poison: 0, pdps: 0, life: 0 });
+    s.field.objs = [mk(1, 'fever', 50)]; tick(s, 0.05, { x: 50, y: 70, down: true });
+    expect(s.field.fever).toBeGreaterThan(4);
+    s.field.objs = [mk(2, 'chest', 50)]; s.field.spawn = -99; tick(s, 0.05, { x: 50, y: 70, down: true });
+    expect(s.field.objs.filter((o) => o.kind === 'crystal').length).toBe(3);
+    s.field.objs = [mk(3, 'runner', 60, 1e9)]; s.field.spawn = -99; tick(s, 0.5, { x: 50, y: 70, down: true });
+    expect(s.field.objs[0].x).toBeGreaterThan(60);
   });
   it('독: 묻은 오브는 몇 초 동안 계속 피해를 받는다', () => {
     const s = newGame(0); s.sess.lv = { poison: 5 };
@@ -73,12 +83,12 @@ describe('영구 트리', () => {
     setDev(s, false); clockOut(s); expect(s.sess.lv).toEqual({});
   });
   it('출근 자금', () => { const s = newGame(0); s.tree.start = 2; expect(startMoney(s)).toBe(1000); clockOut(s); expect(s.sess.money).toBe(1000); });
-  it('도파민 해방은 다른 노드도 필요하고, 10조로 사면 클리어', () => {
+  it('도파민 해방은 다른 노드도 필요하고, 100조로 사면 클리어', () => {
     const s = newGame(0); s.sess.money = 1e15;
     expect(buySess(s, 'final')).toEqual([]);
     for (const id of ['swipe', 'value', 'crystal', 'gold', 'diamond', 'divine', 'fire', 'lightning', 'poison', 'plasma', 'overload', 'ice', 'dimension'] as const) buySess(s, id);
-    s.sess.money = 1e13 - 1; expect(buySess(s, 'final')).toEqual([]);
-    s.sess.money = 1e13; expect(buySess(s, 'final').map((e) => e.type)).toEqual(['buy', 'clear']);
+    s.sess.money = 1e14 - 1; expect(buySess(s, 'final')).toEqual([]);
+    s.sess.money = 1e14; expect(buySess(s, 'final').map((e) => e.type)).toEqual(['buy', 'clear']);
     expect(s.clearedAt).not.toBeNull(); expect(tick(s, 1, null)).toEqual([]);
   });
 });

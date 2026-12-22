@@ -26,6 +26,10 @@ export class FieldScene extends Phaser.Scene {
     else if (key === 'twin') { g.fillCircle(m - 7, m + 2, 13); g.strokeCircle(m - 7, m + 2, 13); g.fillCircle(m + 9, m - 5, 11); g.strokeCircle(m + 9, m - 5, 11); g.fillStyle(0xffffff, 0.8); g.fillCircle(m - 11, m - 3, 4); g.fillCircle(m + 6, m - 9, 3); }
     else if (key === 'bomb') { g.fillStyle(0x2a1030, 1); g.fillCircle(m, m + 3, 17); g.lineStyle(3, c, 1); g.strokeCircle(m, m + 3, 17); g.fillStyle(c, 1); g.fillRect(m - 4, m - 18, 8, 6); g.lineStyle(3, 0xffd34d, 1); g.lineBetween(m, m - 18, m + 6, m - 25); g.fillStyle(0xffffff, 1); g.fillCircle(m + 7, m - 26, 3); g.fillStyle(c, 0.9); g.fillCircle(m - 6, m - 2, 4); }
     else if (key === 'star') { const p: number[] = []; for (let i = 0; i < 10; i++) { const a = (Math.PI / 5) * i - Math.PI / 2, r = i % 2 ? 9 : 22; p.push(m + Math.cos(a) * r, m + Math.sin(a) * r); } g.fillPoints(toPts(p), true); g.strokePoints(toPts(p), true); }
+    else if (key === 'runner') { g.fillCircle(m, m + 2, 16); g.strokeCircle(m, m + 2, 16); g.fillStyle(0xffffff, 1); g.fillCircle(m - 6, m - 2, 5); g.fillCircle(m + 6, m - 2, 5); g.fillStyle(0x0b0620, 1); g.fillCircle(m - 4, m - 2, 2.5); g.fillCircle(m + 8, m - 2, 2.5); g.lineStyle(2, 0x0b0620, 1); g.lineBetween(m - 4, m + 9, m + 4, m + 9); }
+    else if (key === 'fever') { g.fillCircle(m, m, 18); g.strokeCircle(m, m, 18); g.fillStyle(0xfff6e0, 1); g.fillCircle(m, m, 13); g.lineStyle(3, 0x0b0620, 1); g.lineBetween(m, m, m, m - 9); g.lineBetween(m, m, m + 7, m + 3); g.fillStyle(c, 1); g.fillRect(m - 5, m - 24, 10, 5); }
+    else if (key === 'rainbow') { [0xff4f6a, 0xffa13a, 0xfff36b, 0x6bffb8, 0x6bb8ff, 0xb26bff].forEach((col, i) => { g.fillStyle(col, 1); g.fillCircle(m, m, 19 - i * 3); }); g.lineStyle(3, 0xffffff, 0.9); g.strokeCircle(m, m, 19); }
+    else if (key === 'chest') { g.fillRect(m - 20, m - 8, 40, 24); g.strokeRect(m - 20, m - 8, 40, 24); g.fillStyle(0x8a5a2a, 1); g.fillRect(m - 20, m - 18, 40, 11); g.strokeRect(m - 20, m - 18, 40, 11); g.fillStyle(0xffd34d, 1); g.fillRect(m - 4, m - 10, 8, 10); g.lineStyle(2, 0xffd34d, 1); g.lineBetween(m - 20, m + 4, m + 20, m + 4); }
     else if (key === 'cosmic') { g.fillCircle(m, m, 16); g.strokeCircle(m, m, 16); g.fillStyle(0xff6bf0, 0.8); g.fillCircle(m + 5, m + 4, 6); g.fillStyle(0x7cf0ff, 0.8); g.fillCircle(m - 6, m - 5, 4); g.lineStyle(3, 0xffffff, 0.9); g.strokeEllipse(m, m, 58, 16); }
     else { const p = [m - 18, m - 6, m - 9, m - 16, m + 9, m - 16, m + 18, m - 6, m, m + 20]; g.fillPoints(toPts(p), true); g.strokePoints(toPts(p), true); g.lineStyle(2, 0xffffff, 0.6); g.lineBetween(m - 18, m - 6, m + 18, m - 6); }
     g.generateTexture(key, S, S); g.destroy();
@@ -79,7 +83,7 @@ export class FieldScene extends Phaser.Scene {
       const hit = time - sp.flash < 70;
       img.setTint(hit ? 0xffffff : o.poison > 0 ? 0x9dff8a : o.frozen > 0 ? 0xbff8ff : 0xffffff).setAlpha(hit ? 0.75 : 1);
       if (hit) img.setPosition(img.x + Phaser.Math.Between(-2, 2), img.y + Phaser.Math.Between(-2, 2));
-      img.rotation += o.kind === 'orb' || o.kind === 'twin' ? 0 : o.kind === 'star' ? 0.05 : 0.01;
+      img.rotation += o.kind === 'orb' || o.kind === 'twin' || o.kind === 'runner' || o.kind === 'chest' || o.kind === 'fever' ? 0 : o.kind === 'star' ? 0.05 : 0.01;
       if (o.life > 0 && o.life < 1.2 && !hit) img.setAlpha(Math.floor(time / 90) % 2 ? 0.35 : 1); // 사라지기 직전 깜빡임
       ring.clear();
       if (o.hp < o.max) { // 체력 링
@@ -224,6 +228,11 @@ export class FieldScene extends Phaser.Scene {
     else if (e.type === 'break') this.pop(e.kind, e.x, e.y, e.gold);
     else if (e.type === 'fire') this.fireFx(this.X(e.x), this.Y(e.y), e.r * this.k * 1.5);
     else if (e.type === 'lightning') this.boltFx(e.pts.map((p) => ({ x: this.X(p.x), y: this.Y(p.y) })));
+    else if (e.type === 'fever') { const { width: w, height: h } = this.scale; this.cameras.main.flash(200, 255, 190, 60); this.popup(w / 2, h * 0.4, 'FEVER ×2!', '#ffb03a', 34);
+      this.fade(this.add.rectangle(w / 2, h / 2, w, h, 0xffb03a, 0.2).setDepth(3), { alpha: 0 }, 800); }
+    else if (e.type === 'nova') { const x = this.X(e.x), y = this.Y(e.y), { width: w, height: h } = this.scale;
+      [0xff4f6a, 0xfff36b, 0x6bffb8, 0x6bb8ff, 0xb26bff].forEach((c, i) => { const r = this.add.circle(x, y, 14, 0, 0).setStrokeStyle(8, c, 1).setBlendMode(Phaser.BlendModes.ADD).setDepth(7); this.fade(r, { scale: Math.max(w, h) / 10, alpha: 0 }, 700, i * 70); });
+      this.cameras.main.flash(150, 255, 200, 255); this.cameras.main.shake(200, 0.01); this.popup(x, y - 24, '무지개!', '#ff9ff0', 24); }
     else if (e.type === 'vanish') { const x = this.X(e.x), y = this.Y(e.y); this.burst(x, y, 0x8a7aa8, 10); this.popup(x, y, '놓쳤다…', '#a99cc8', 12); }
     else if (e.type === 'ice') this.iceFx();
     else if (e.type === 'blackhole') this.holeFx(this.X(e.x), this.Y(e.y));

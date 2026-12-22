@@ -22,9 +22,9 @@ export const sfx = {
   rub: () => tone(300 + Math.random() * 200, 0.04, 'triangle', 0.12, 1.3),
   // 뽁! 짧게 위로 튀는 방울 소리 + 아주 짧은 클릭
   pop: (k: Kind) => {
-    const base = { orb: 380, twin: 420, bomb: 220, crystal: 460, star: 640, gold: 300, diamond: 560, cosmic: 260 }[k] * (0.9 + Math.random() * 0.2);
+    const base = { orb: 380, twin: 420, bomb: 220, runner: 520, fever: 340, rainbow: 480, chest: 240, crystal: 460, star: 640, gold: 300, diamond: 560, cosmic: 260 }[k] * (0.9 + Math.random() * 0.2);
     tone(base, 0.06, 'sine', 0.55, 3.2); noise(0.012, 0.25);
-    if (k !== 'orb' && k !== 'twin' && k !== 'bomb') setTimeout(() => { tone(base * 1.6, 0.07, 'sine', 0.45, 2.6); noise(0.01, 0.2); }, 55);
+    if (k !== 'orb' && k !== 'twin' && k !== 'bomb' && k !== 'runner') setTimeout(() => { tone(base * 1.6, 0.07, 'sine', 0.45, 2.6); noise(0.01, 0.2); }, 55);
     if (k === 'diamond' || k === 'cosmic' || k === 'star') setTimeout(() => tone(base * 2.4, 0.12, 'triangle', 0.3, 1.8), 110);
   },
   buy: () => { tone(520, 0.1, 'triangle', 0.4, 1.5); setTimeout(() => tone(780, 0.15, 'triangle', 0.4, 1.3), 70); },

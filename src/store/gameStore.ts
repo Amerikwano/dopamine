@@ -42,7 +42,8 @@ export const useGame = create<Store>((set, get) => {
         else if (e.type === 'fire' || e.type === 'lightning' || e.type === 'ice' || e.type === 'blackhole') sfx.skill(e.type);
         else if (e.type === 'poison') sfx.skill('poison');
         else if (e.type === 'buy') sfx.buy();
-        else if (e.type === 'overloadStart' || e.type === 'clear') sfx.overload();
+        else if (e.type === 'overloadStart' || e.type === 'clear' || e.type === 'fever') sfx.overload();
+        else if (e.type === 'nova') sfx.skill('lightning');
       }
       if (st.vibrationEnabled && navigator.vibrate) {
         if (e.type === 'overloadStart' || e.type === 'clear') navigator.vibrate([60, 40, 120]);

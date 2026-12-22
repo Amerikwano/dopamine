@@ -1,19 +1,23 @@
 /** 콘텐츠 데이터: 오브 종류, 근무 트리(골드), 퇴근 트리(PP). 밸런스는 이 파일에서 조정한다. */
-export type Kind = 'orb' | 'twin' | 'bomb' | 'crystal' | 'star' | 'gold' | 'diamond' | 'cosmic';
+export type Kind = 'orb' | 'twin' | 'bomb' | 'runner' | 'fever' | 'rainbow' | 'crystal' | 'star' | 'chest' | 'gold' | 'diamond' | 'cosmic';
 export const KINDS: Record<Kind, { name: string; hp: number; value: number; r: number; color: number; css: string; gauge: number }> = {
   orb: { name: '도파민 오브', hp: 10, value: 2, r: 5, color: 0xff4fd8, css: '#ff4fd8', gauge: 1 },
   twin: { name: '분열 방울', hp: 20, value: 3, r: 5.5, color: 0x4fe3ff, css: '#4fe3ff', gauge: 2 }, // 터지면 작은 오브 3개로 분열
   bomb: { name: '폭탄 오브', hp: 45, value: 6, r: 5.5, color: 0xff7a1a, css: '#ff7a1a', gauge: 2 }, // 터지면 주변 폭발
+  runner: { name: '도망 방울', hp: 15, value: 4, r: 5, color: 0x6bffb8, css: '#6bffb8', gauge: 2 }, // 손가락을 피해 도망
+  fever: { name: '피버 시계', hp: 40, value: 5, r: 6, color: 0xffb03a, css: '#ffb03a', gauge: 4 }, // 터지면 5초 동안 골드 ×2
+  rainbow: { name: '무지개 오브', hp: 60, value: 20, r: 6, color: 0xff6b9d, css: '#ff6b9d', gauge: 5 }, // 터지면 화면 전체 공격
   crystal: { name: '크리스탈', hp: 70, value: 12, r: 6, color: 0xb26bff, css: '#b26bff', gauge: 3 },
   star: { name: '행운의 별', hp: 25, value: 120, r: 6, color: 0xfff36b, css: '#fff36b', gauge: 8 }, // 3.5초 뒤 사라짐
+  chest: { name: '보물 상자', hp: 800, value: 50, r: 7.5, color: 0xc98a4a, css: '#e0a464', gauge: 6 }, // 터지면 보석이 쏟아짐
   gold: { name: '골드 코어', hp: 500, value: 150, r: 7, color: 0xffd34d, css: '#ffd34d', gauge: 6 },
   diamond: { name: '다이아', hp: 4000, value: 2500, r: 7.5, color: 0x8ff3ff, css: '#8ff3ff', gauge: 12 },
   cosmic: { name: '코스믹 오브', hp: 60000, value: 20000, r: 8.5, color: 0x7b6bff, css: '#9d8fff', gauge: 20 },
 };
 /** 등장 조건 안내 (도감용) */
-export const KIND_HINT: Record<Kind, string> = { orb: '기본', twin: '기본 · 터지면 3개로 분열', bomb: '화염 해금 · 터지면 주변 폭발', crystal: '크리스탈 해금', star: '희귀 출현 · 3.5초 뒤 사라짐', gold: '골드 코어 해금', diamond: '다이아 해금', cosmic: '신성 해금' };
+export const KIND_HINT: Record<Kind, string> = { orb: '기본', twin: '기본 · 터지면 3개로 분열', runner: '기본 · 손가락을 피해 도망', fever: '생성 속도 해금 · 터지면 5초간 골드 ×2', rainbow: '번개 해금 · 터지면 화면 전체 공격', chest: '골드 코어 해금 · 터지면 보석이 쏟아짐', bomb: '화염 해금 · 터지면 주변 폭발', crystal: '크리스탈 해금', star: '희귀 출현 · 3.5초 뒤 사라짐', gold: '골드 코어 해금', diamond: '다이아 해금', cosmic: '신성 해금' };
 export const FIELD = { w: 100, h: 140 };
-export const FINAL_COST = 1e13; // 도파민 해방: 10조 골드
+export const FINAL_COST = 1e14; // 도파민 해방: 100조 골드
 
 /** 트리 노드 공통 형태. x,y는 격자 좌표, 부모를 1레벨 이상 찍어야 보이고 살 수 있다. also는 추가 조건. */
 export type NodeDef<T extends string> = { id: T; name: string; icon: string; parent: T | null; x: number; y: number; max: number; cost: number; growth: number; desc: string; also?: T[] };
@@ -46,7 +50,7 @@ export const SESS: NodeDef<SessId>[] = [
   { id: 'overload', name: '오버로드', icon: '🚀', parent: 'lightning', x: 1.1, y: 3.8, max: 1, cost: 2e4, growth: 1, desc: '부술수록 게이지가 차고, 가득 차면 골드 ×5' },
   { id: 'dimension', name: '차원', icon: '🌀', parent: 'ice', x: -1.8, y: 3.1, max: 40, cost: 2e5, growth: 1.42, desc: '6초마다 블랙홀이 빨아들여요' },
   // 왼쪽: 최종 목표
-  { id: 'final', name: '도파민 해방', icon: '🌈', parent: 'swipe', x: -1.6, y: 0, max: 1, cost: FINAL_COST, growth: 1, also: ['diamond', 'divine', 'plasma', 'poison', 'dimension', 'overload'], desc: '10조 골드! 사면 게임 클리어' },
+  { id: 'final', name: '도파민 해방', icon: '🌈', parent: 'swipe', x: -1.6, y: 0, max: 1, cost: FINAL_COST, growth: 1, also: ['diamond', 'divine', 'plasma', 'poison', 'dimension', 'overload'], desc: '100조 골드! 사면 게임 클리어' },
 ];
 
 /** 퇴근 트리 (PP로 구매, 영구). 근무를 시작할 때 받는 버프 */
