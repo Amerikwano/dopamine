@@ -172,8 +172,12 @@ export const filler = (_s: GameState): Kind => 'orb';
 export const stage = (s: GameState) => Math.min(1, s.stats.clockOuts / 20);
 /** 오브 크기: 기본 방울은 스테이지마다 작아지고, 희귀 오브는 크게 */
 export function radius(s: GameState, kind: Kind) {
-  if (kind === filler(s)) return (8.5 - 5 * stage(s)) * KINDS[kind].r / 5; // 기본 방울: 8.5 → 3.5
-  if (kind === 'twin' || kind === 'runner') return KINDS[kind].r * (1.3 - 0.4 * stage(s));
+  // 진행도: 퇴근 횟수와 해금한 상위 오브 중 더 높은 쪽 (업그레이드하면 바로 반영)
+  const tier = (sl(s, 'crystal') ? 1 : 0) + (sl(s, 'gold') ? 1 : 0) + (sl(s, 'diamond') ? 1 : 0) + (sl(s, 'divine') ? 1 : 0);
+  const p = Math.max(stage(s), tier / 4);
+  if (kind === 'orb') return 8.5 - 5.5 * p; // 기본 방울: 8.5 → 3
+  if (kind === 'twin' || kind === 'runner' || kind === 'bomb' || kind === 'fever') return KINDS[kind].r * (1.4 - 0.85 * p); // 가치 낮은 오브
+  if (kind === 'crystal') return KINDS[kind].r * (sl(s, 'diamond') ? 0.9 : 1.3);
   return KINDS[kind].r * 1.3;
 }
 export const R = (o: Obj) => o.r ?? KINDS[o.kind].r;
