@@ -252,6 +252,7 @@ function Modals() {
           <div><b>{fmt(g.stats.totalEarned)}</b><span>누적 골드</span></div>
         </div>
         <button className="buy" onClick={() => void useGame.getState().reset()} data-testid="restart">처음부터 다시</button>
+        <button className="ghost wide" onClick={() => useGame.getState().undoClear()} data-testid="undo-clear">취소{g.dev ? '' : ' (골드 돌려받고 계속하기)'}</button>
       </div></div>
     );
   }

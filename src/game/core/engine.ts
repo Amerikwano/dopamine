@@ -102,6 +102,13 @@ export const ppFor = (s: GameState) => Math.floor((s.sess.earned / 200) ** 0.38 
 export const goldPerSecEstimate = (s: GameState) => s.sess.time > 5 ? s.sess.earned / s.sess.time : 0;
 
 // ── 행동 ──
+/** 엔딩 취소: 해방을 되돌리고 골드 환불, 계속 플레이 */
+export function undoClear(s: GameState) {
+  if (!s.clearedAt) return;
+  s.clearedAt = null; s.sess.lv.final = 0;
+  if (!s.dev) s.sess.money += sessCost(s, 'final');
+}
+
 export function buySess(s: GameState, id: SessId): GameEvent[] {
   const d = SESS_BY[id], c = sessCost(s, id);
   if (s.clearedAt || !sessReqMet(s, id) || sl(s, id) >= d.max || s.sess.money < c) return [];

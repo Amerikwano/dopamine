@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEV_MONEY, buySess, buyTree, clockOut, newGame, power, ppFor, respec, restore, serialize, sessCost, setDev, startMoney, tick } from './engine';
+import { DEV_MONEY, buySess, buyTree, clockOut, newGame, power, ppFor, respec, restore, serialize, sessCost, setDev, startMoney, tick, undoClear } from './engine';
 
 const swipe = (s: ReturnType<typeof newGame>, sec: number) => {
   for (let t = 0; t < sec; t += 0.1) { const o = s.field.objs[0]; tick(s, 0.1, o ? { down: true, x: o.x, y: o.y } : null); }
@@ -27,6 +27,11 @@ describe('근무', () => {
     const ev = [] as ReturnType<typeof tick>; for (let i = 0; i < 4; i++) { s.field.spawn = -99; ev.push(...tick(s, 1, null)); }
     expect(ev.some((e) => e.type === 'vanish')).toBe(true);
     expect(s.field.objs.some((o) => o.id === 901)).toBe(false);
+  });
+  it('엔딩 취소: 해방을 되돌리고 골드를 돌려받아 계속한다', () => {
+    const s = newGame(0); s.clearedAt = 1; s.sess.lv.final = 1; s.sess.money = 5;
+    undoClear(s);
+    expect(s.clearedAt).toBeNull(); expect(s.sess.lv.final).toBe(0); expect(s.sess.money).toBe(5 + 1e13);
   });
   it('독: 묻은 오브는 몇 초 동안 계속 피해를 받는다', () => {
     const s = newGame(0); s.sess.lv = { poison: 5 };
