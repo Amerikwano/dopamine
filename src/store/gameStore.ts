@@ -1,7 +1,7 @@
 /** 게임 상태 공유(Zustand) + 단일 게임 루프 + 자동 저장. */
 import { create } from 'zustand';
 import type { SessId, TreeId } from '../data/content';
-import { buySess, buyTree, clockOut, newGame, respec, setDev, undoClear, restore, serialize, tick, type GameEvent, type GameState, type Pointer } from '../game/core/engine';
+import { buySess, buyTree, clockOut, newGame, respec, setDev, undoClear, maxAll, restore, serialize, tick, type GameEvent, type GameState, type Pointer } from '../game/core/engine';
 import { sfx } from '../game/sound';
 import { webStorage as storage } from '../storage/adapter';
 
@@ -26,6 +26,7 @@ type Store = {
   closePP(): void;
   toggleDev(): void;
   undoClear(): void;
+  maxAll(): void;
   setting<K extends keyof GameState['settings']>(k: K, v: GameState['settings'][K]): void;
   reset(): Promise<void>;
 };
@@ -81,6 +82,7 @@ export const useGame = create<Store>((set, get) => {
     clockOut() { const pp = clockOut(get().game); pointer.cur = null; set({ screen: 'tree', lastPP: pp }); save(); },
     respec() { const back = respec(get().game); save(); bump(); return back; },
     closePP() { set({ lastPP: null }); },
+    maxAll() { maxAll(get().game); save(); bump(); },
     undoClear() { undoClear(get().game); save(); bump(); },
     toggleDev() { const g = get().game; setDev(g, !g.dev); save(); bump(); },
     setting(k, v) { get().game.settings[k] = v; save(); bump(); },

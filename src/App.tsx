@@ -18,7 +18,7 @@ export default function App() {
 
 function DevButton() {
   const g = useGame.getState().game;
-  return <button className={`dev${g.dev ? ' on' : ''}`} onClick={() => useGame.getState().toggleDev()} data-testid="dev">{g.dev ? 'DEV ON' : 'DEV'}</button>;
+  return <>{g.dev && <button className="dev on" onClick={() => useGame.getState().maxAll()} data-testid="max-all">풀스킬</button>}<button className={`dev${g.dev ? ' on' : ''}`} onClick={() => useGame.getState().toggleDev()} data-testid="dev">{g.dev ? 'DEV ON' : 'DEV'}</button></>;
 }
 
 // ───────── 공용 트리 지도 ─────────

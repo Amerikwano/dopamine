@@ -102,6 +102,12 @@ export const ppFor = (s: GameState) => Math.floor((s.sess.earned / 200) ** 0.38 
 export const goldPerSecEstimate = (s: GameState) => s.sess.time > 5 ? s.sess.earned / s.sess.time : 0;
 
 // ── 행동 ──
+/** 테스트용: 근무 트리(해방 제외)·퇴근 트리 전부 최대 레벨 */
+export function maxAll(s: GameState) {
+  for (const d of SESS) if (d.id !== 'final') s.sess.lv[d.id] = d.max;
+  for (const d of TREE) s.tree[d.id] = d.max;
+}
+
 /** 엔딩 취소: 해방을 되돌리고 골드 환불, 계속 플레이 */
 export function undoClear(s: GameState) {
   if (!s.clearedAt) return;
