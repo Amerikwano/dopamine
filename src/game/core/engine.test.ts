@@ -18,6 +18,16 @@ describe('근무', () => {
     expect(buySess(s, 'swipe').length).toBe(1); expect(sessCost(s, 'swipe')).toBe(Math.ceil(8 * 1.27));
     expect(buySess(s, 'fire').length).toBe(1); expect(buySess(s, 'lightning').length).toBe(1);
   });
+  it('새 오브: 분열 방울은 3개로 나뉘고, 행운의 별은 시간이 지나면 사라진다', () => {
+    const s = newGame(0); s.sess.lv = { swipe: 1 };
+    s.field.objs = [{ id: 900, kind: 'twin', x: 50, y: 70, hp: 1, max: 20, frozen: 0, poison: 0, pdps: 0, life: 0 }];
+    s.field.spawn = -99; tick(s, 0.1, { x: 50, y: 70, down: true });
+    expect(s.field.objs.filter((o) => o.kind === 'orb').length).toBe(3);
+    s.field.objs = [{ id: 901, kind: 'star', x: 10, y: 10, hp: 25, max: 25, frozen: 0, poison: 0, pdps: 0, life: 3.5 }];
+    const ev = [] as ReturnType<typeof tick>; for (let i = 0; i < 4; i++) { s.field.spawn = -99; ev.push(...tick(s, 1, null)); }
+    expect(ev.some((e) => e.type === 'vanish')).toBe(true);
+    expect(s.field.objs.some((o) => o.id === 901)).toBe(false);
+  });
   it('독: 묻은 오브는 몇 초 동안 계속 피해를 받는다', () => {
     const s = newGame(0); s.sess.lv = { poison: 5 };
     const ev = [];

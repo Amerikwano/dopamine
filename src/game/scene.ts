@@ -23,6 +23,10 @@ export class FieldScene extends Phaser.Scene {
     if (key === 'orb') { g.fillCircle(m, m, 18); g.strokeCircle(m, m, 18); g.fillStyle(0xffffff, 0.8); g.fillCircle(m - 6, m - 6, 5); }
     else if (key === 'crystal') { const p = [m, 8, m + 16, m, m, S - 8, m - 16, m]; g.fillPoints(toPts(p), true); g.strokePoints(toPts(p), true); }
     else if (key === 'gold') { const p: number[] = []; for (let i = 0; i < 6; i++) { const a = (Math.PI / 3) * i + Math.PI / 6; p.push(m + Math.cos(a) * 21, m + Math.sin(a) * 21); } g.fillPoints(toPts(p), true); g.strokePoints(toPts(p), true); g.fillStyle(0xfff3b0, 1); g.fillCircle(m, m, 8); }
+    else if (key === 'twin') { g.fillCircle(m - 7, m + 2, 13); g.strokeCircle(m - 7, m + 2, 13); g.fillCircle(m + 9, m - 5, 11); g.strokeCircle(m + 9, m - 5, 11); g.fillStyle(0xffffff, 0.8); g.fillCircle(m - 11, m - 3, 4); g.fillCircle(m + 6, m - 9, 3); }
+    else if (key === 'bomb') { g.fillStyle(0x2a1030, 1); g.fillCircle(m, m + 3, 17); g.lineStyle(3, c, 1); g.strokeCircle(m, m + 3, 17); g.fillStyle(c, 1); g.fillRect(m - 4, m - 18, 8, 6); g.lineStyle(3, 0xffd34d, 1); g.lineBetween(m, m - 18, m + 6, m - 25); g.fillStyle(0xffffff, 1); g.fillCircle(m + 7, m - 26, 3); g.fillStyle(c, 0.9); g.fillCircle(m - 6, m - 2, 4); }
+    else if (key === 'star') { const p: number[] = []; for (let i = 0; i < 10; i++) { const a = (Math.PI / 5) * i - Math.PI / 2, r = i % 2 ? 9 : 22; p.push(m + Math.cos(a) * r, m + Math.sin(a) * r); } g.fillPoints(toPts(p), true); g.strokePoints(toPts(p), true); }
+    else if (key === 'cosmic') { g.fillCircle(m, m, 16); g.strokeCircle(m, m, 16); g.fillStyle(0xff6bf0, 0.8); g.fillCircle(m + 5, m + 4, 6); g.fillStyle(0x7cf0ff, 0.8); g.fillCircle(m - 6, m - 5, 4); g.lineStyle(3, 0xffffff, 0.9); g.strokeEllipse(m, m, 58, 16); }
     else { const p = [m - 18, m - 6, m - 9, m - 16, m + 9, m - 16, m + 18, m - 6, m, m + 20]; g.fillPoints(toPts(p), true); g.strokePoints(toPts(p), true); g.lineStyle(2, 0xffffff, 0.6); g.lineBetween(m - 18, m - 6, m + 18, m - 6); }
     g.generateTexture(key, S, S); g.destroy();
   }
@@ -75,7 +79,8 @@ export class FieldScene extends Phaser.Scene {
       const hit = time - sp.flash < 70;
       img.setTint(hit ? 0xffffff : o.poison > 0 ? 0x9dff8a : o.frozen > 0 ? 0xbff8ff : 0xffffff).setAlpha(hit ? 0.75 : 1);
       if (hit) img.setPosition(img.x + Phaser.Math.Between(-2, 2), img.y + Phaser.Math.Between(-2, 2));
-      img.rotation += o.kind === 'orb' ? 0 : 0.01;
+      img.rotation += o.kind === 'orb' || o.kind === 'twin' ? 0 : o.kind === 'star' ? 0.05 : 0.01;
+      if (o.life > 0 && o.life < 1.2 && !hit) img.setAlpha(Math.floor(time / 90) % 2 ? 0.35 : 1); // 사라지기 직전 깜빡임
       ring.clear();
       if (o.hp < o.max) { // 체력 링
         ring.lineStyle(3, 0xffffff, 0.25); ring.strokeCircle(img.x, img.y, size * 0.48);
@@ -117,7 +122,7 @@ export class FieldScene extends Phaser.Scene {
 
   /** 방울 터짐: 번쩍 + 충격파 링 2겹 + 방울 껍질 조각 + 반짝이 별 + 골드 팝업 */
   private pop(kind: Kind, fx: number, fy: number, gold: number) {
-    const k = KINDS[kind], x = this.X(fx), y = this.Y(fy), size = k.r * 2.6 * this.k, big = kind !== 'orb';
+    const k = KINDS[kind], x = this.X(fx), y = this.Y(fy), size = k.r * 2.6 * this.k, big = k.value >= 12;
     const ghost = this.add.image(x, y, kind).setDisplaySize(size, size).setBlendMode(Phaser.BlendModes.ADD).setDepth(6);
     this.tweens.add({ targets: ghost, scale: ghost.scale * 1.8, alpha: 0, duration: 180, ease: 'Cubic.out', onComplete: () => ghost.destroy() });
     const flash = this.add.circle(x, y, size * 0.45, 0xffffff, 0.9).setBlendMode(Phaser.BlendModes.ADD).setDepth(6);
@@ -132,7 +137,9 @@ export class FieldScene extends Phaser.Scene {
       const st = this.add.star(x, y, 4, 2, 6, i % 2 ? GOLD : k.color).setBlendMode(Phaser.BlendModes.ADD).setDepth(7);
       this.tweens.add({ targets: st, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, angle: 180, scale: { from: 1.2, to: 0 }, duration: 420 + Math.random() * 200, ease: 'Cubic.out', onComplete: () => st.destroy() });
     }
-    if (big) { this.burst(x, y, GOLD, 24); this.cameras.main.shake(kind === 'diamond' ? 220 : 90, kind === 'diamond' ? 0.01 : 0.004); }
+    if (big) { this.burst(x, y, GOLD, 24); const huge = kind === 'diamond' || kind === 'cosmic'; this.cameras.main.shake(huge ? 220 : 90, huge ? (kind === 'cosmic' ? 0.016 : 0.01) : 0.004);
+      if (kind === 'cosmic') { this.cameras.main.flash(250, 150, 130, 255); [0xff6bf0, 0x7cf0ff, 0xffd34d].forEach((c, i) => { const r = this.add.circle(x, y, size * 0.4, 0, 0).setStrokeStyle(6, c, 1).setBlendMode(Phaser.BlendModes.ADD).setDepth(7); this.fade(r, { scale: 7, alpha: 0 }, 700, i * 110); }); this.popup(x, y - 30, '코스믹!', '#c9b8ff', 26); }
+      if (kind === 'star') this.popup(x, y - 26, '행운!', '#fff36b', 20); }
     this.popup(x, y, `+${fmt(gold)}`, big ? k.css : '#ffd34d', big ? 22 : 16);
   }
 
@@ -217,6 +224,7 @@ export class FieldScene extends Phaser.Scene {
     else if (e.type === 'break') this.pop(e.kind, e.x, e.y, e.gold);
     else if (e.type === 'fire') this.fireFx(this.X(e.x), this.Y(e.y), e.r * this.k * 1.5);
     else if (e.type === 'lightning') this.boltFx(e.pts.map((p) => ({ x: this.X(p.x), y: this.Y(p.y) })));
+    else if (e.type === 'vanish') { const x = this.X(e.x), y = this.Y(e.y); this.burst(x, y, 0x8a7aa8, 10); this.popup(x, y, '놓쳤다…', '#a99cc8', 12); }
     else if (e.type === 'ice') this.iceFx();
     else if (e.type === 'blackhole') this.holeFx(this.X(e.x), this.Y(e.y));
     else if (e.type === 'overloadStart') {

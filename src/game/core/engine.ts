@@ -2,7 +2,7 @@
 import { FIELD, KINDS, SESS, SESS_BY, TREE, TREE_BY, type Kind, type SessId, type TreeId } from '../../data/content';
 
 export const SAVE_VERSION = 2;
-export type Obj = { id: number; kind: Kind; x: number; y: number; hp: number; max: number; frozen: number; poison: number; pdps: number };
+export type Obj = { id: number; kind: Kind; x: number; y: number; hp: number; max: number; frozen: number; poison: number; pdps: number; life: number };
 export type Field = {
   objs: Obj[]; nextId: number; spawn: number;
   timers: { fire: number; lightning: number; ice: number; dimension: number; poison: number };
@@ -29,6 +29,7 @@ export type GameEvent =
   | { type: 'fire'; x: number; y: number; r: number }
   | { type: 'lightning'; pts: { x: number; y: number }[] }
   | { type: 'ice' }
+  | { type: 'vanish'; x: number; y: number }
   | { type: 'poison'; ids: number[] }
   | { type: 'blackhole'; x: number; y: number }
   | { type: 'overloadStart' } | { type: 'overloadEnd' }
@@ -66,6 +67,10 @@ export function power(s: GameState) {
       crystal: sl(s, 'crystal') ? 0.04 + 0.02 * rare : 0,
       gold: sl(s, 'gold') ? 0.01 + 0.008 * rare : 0,
       diamond: sl(s, 'diamond') ? 0.002 + 0.003 * rare : 0,
+      twin: 0.05,
+      bomb: sl(s, 'fire') ? 0.03 : 0,
+      star: rare ? 0.003 + 0.0005 * rare : 0,
+      cosmic: sl(s, 'divine') ? 0.0005 + 0.0002 * rare : 0,
     },
     auto: 0.3 * tl(s, 'auto'),
     overDur: 6 + 2 * tl(s, 'overT'),
@@ -135,20 +140,20 @@ export function clockOut(s: GameState) {
 
 // ── 필드 ──
 function pickKind(s: GameState): Kind {
-  const c = power(s).chance, r = Math.random();
-  if (r < c.diamond) return 'diamond';
-  if (r < c.diamond + c.gold) return 'gold';
-  if (r < c.diamond + c.gold + c.crystal) return 'crystal';
+  const c = power(s).chance;
+  let r = Math.random();
+  for (const k of ['cosmic', 'diamond', 'star', 'gold', 'crystal', 'bomb', 'twin'] as const) { if (r < c[k]) return k; r -= c[k]; }
   return 'orb';
 }
-function spawnOne(s: GameState) {
-  const f = s.field, kind = pickKind(s), k = KINDS[kind];
+function spawnOne(s: GameState, force?: { kind: Kind; x: number; y: number }) {
+  const f = s.field, kind = force?.kind ?? pickKind(s), k = KINDS[kind];
   let x = 50, y = 70;
+  if (force) { f.objs.push({ id: f.nextId++, kind, x: force.x, y: force.y, hp: k.hp, max: k.hp, frozen: 0, poison: 0, pdps: 0, life: 0 }); return; }
   for (let i = 0; i < 10; i++) {
     x = k.r + 3 + Math.random() * (FIELD.w - 2 * (k.r + 3)); y = k.r + 3 + Math.random() * (FIELD.h - 2 * (k.r + 3));
     if (f.objs.every((o) => Math.hypot(o.x - x, o.y - y) > KINDS[o.kind].r + k.r + 1)) break;
   }
-  f.objs.push({ id: f.nextId++, kind, x, y, hp: k.hp, max: k.hp, frozen: 0, poison: 0, pdps: 0 });
+  f.objs.push({ id: f.nextId++, kind, x, y, hp: k.hp, max: k.hp, frozen: 0, poison: 0, pdps: 0, life: kind === 'star' ? 3.5 : 0 });
 }
 function damage(s: GameState, o: Obj, dmg: number, ev: GameEvent[], crit = false) {
   if (o.hp <= 0) return;
@@ -163,6 +168,14 @@ function damage(s: GameState, o: Obj, dmg: number, ev: GameEvent[], crit = false
     if (f.gauge >= 100) { f.gauge = 0; f.over = power(s).overDur; s.stats.totalOverloads += 1; ev.push({ type: 'overloadStart' }); }
   }
   ev.push({ type: 'break', kind: o.kind, x: o.x, y: o.y, gold });
+  if (o.kind === 'twin') for (let i = 0; i < 3; i++) { // 분열: 작은 오브 3개
+    const a = (Math.PI * 2 * i) / 3 + Math.random(), d = 7;
+    spawnOne(s, { kind: 'orb', x: Math.min(FIELD.w - 6, Math.max(6, o.x + Math.cos(a) * d)), y: Math.min(FIELD.h - 6, Math.max(6, o.y + Math.sin(a) * d)) });
+  }
+  if (o.kind === 'bomb') { // 폭발: 주변에 큰 피해
+    ev.push({ type: 'fire', x: o.x, y: o.y, r: 18 });
+    for (const t of near(f, o.x, o.y, 18)) damage(s, t, power(s).dps * 0.4, ev);
+  }
 }
 const near = (f: Field, x: number, y: number, r: number) => f.objs.filter((o) => o.hp > 0 && Math.hypot(o.x - x, o.y - y) <= r + KINDS[o.kind].r);
 const randomObj = (f: Field) => { const a = f.objs.filter((o) => o.hp > 0); return a[Math.floor(Math.random() * a.length)]; };
@@ -226,7 +239,7 @@ export function tick(s: GameState, dtRaw: number, ptr: Pointer): GameEvent[] {
     if (pool.length) ev.push({ type: 'poison', ids: pool.map((o) => o.id) });
   }
   for (const o of f.objs) if (o.poison > 0 && o.hp > 0) { o.poison -= dt; damage(s, o, o.pdps * dt, ev); }
-  f.objs.forEach((o) => { if (o.frozen > 0) o.frozen -= dt; });
+  f.objs.forEach((o) => { if (o.frozen > 0) o.frozen -= dt; if (o.life > 0 && (o.life -= dt) <= 0) { o.hp = 0; ev.push({ type: 'vanish', x: o.x, y: o.y }); } });
   f.objs = f.objs.filter((o) => o.hp > 0);
   if (f.over > 0 && (f.over -= dt) <= 0) { f.over = 0; ev.push({ type: 'overloadEnd' }); }
   return ev;

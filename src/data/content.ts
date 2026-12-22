@@ -1,11 +1,17 @@
 /** 콘텐츠 데이터: 오브 종류, 근무 트리(골드), 퇴근 트리(PP). 밸런스는 이 파일에서 조정한다. */
-export type Kind = 'orb' | 'crystal' | 'gold' | 'diamond';
+export type Kind = 'orb' | 'twin' | 'bomb' | 'crystal' | 'star' | 'gold' | 'diamond' | 'cosmic';
 export const KINDS: Record<Kind, { name: string; hp: number; value: number; r: number; color: number; css: string; gauge: number }> = {
   orb: { name: '도파민 오브', hp: 10, value: 2, r: 5, color: 0xff4fd8, css: '#ff4fd8', gauge: 1 },
+  twin: { name: '분열 방울', hp: 20, value: 3, r: 5.5, color: 0x4fe3ff, css: '#4fe3ff', gauge: 2 }, // 터지면 작은 오브 3개로 분열
+  bomb: { name: '폭탄 오브', hp: 45, value: 6, r: 5.5, color: 0xff7a1a, css: '#ff7a1a', gauge: 2 }, // 터지면 주변 폭발
   crystal: { name: '크리스탈', hp: 70, value: 12, r: 6, color: 0xb26bff, css: '#b26bff', gauge: 3 },
+  star: { name: '행운의 별', hp: 25, value: 120, r: 6, color: 0xfff36b, css: '#fff36b', gauge: 8 }, // 3.5초 뒤 사라짐
   gold: { name: '골드 코어', hp: 500, value: 150, r: 7, color: 0xffd34d, css: '#ffd34d', gauge: 6 },
   diamond: { name: '다이아', hp: 4000, value: 2500, r: 7.5, color: 0x8ff3ff, css: '#8ff3ff', gauge: 12 },
+  cosmic: { name: '코스믹 오브', hp: 60000, value: 20000, r: 8.5, color: 0x7b6bff, css: '#9d8fff', gauge: 20 },
 };
+/** 등장 조건 안내 (도감용) */
+export const KIND_HINT: Record<Kind, string> = { orb: '기본', twin: '기본 · 터지면 3개로 분열', bomb: '화염 해금 · 터지면 주변 폭발', crystal: '크리스탈 해금', star: '희귀 출현 · 3.5초 뒤 사라짐', gold: '골드 코어 해금', diamond: '다이아 해금', cosmic: '신성 해금' };
 export const FIELD = { w: 100, h: 140 };
 export const FINAL_COST = 1e13; // 도파민 해방: 10조 골드
 
@@ -27,10 +33,10 @@ export const SESS: NodeDef<SessId>[] = [
   // 오른쪽: 가치
   { id: 'value', name: '오브 가치', icon: '💗', parent: 'swipe', x: 1.3, y: 0, max: 100, cost: 15, growth: 1.32, desc: '모든 골드 +20%, 10레벨마다 ×1.5' },
   { id: 'crystal', name: '크리스탈', icon: '🔮', parent: 'value', x: 2.4, y: -0.7, max: 1, cost: 200, growth: 1, desc: '크리스탈(골드 ×6) 등장' },
-  { id: 'rare', name: '희귀 출현', icon: '🍀', parent: 'crystal', x: 3.3, y: -1.6, max: 20, cost: 400, growth: 1.5, desc: '크리스탈·골드·다이아 출현 확률 증가' },
+  { id: 'rare', name: '희귀 출현', icon: '🍀', parent: 'crystal', x: 3.3, y: -1.6, max: 20, cost: 400, growth: 1.5, desc: '크리스탈·골드·다이아·코스믹 확률 증가, 행운의 별 등장' },
   { id: 'gold', name: '골드 코어', icon: '🪙', parent: 'crystal', x: 3.6, y: -0.3, max: 1, cost: 5000, growth: 1, desc: '골드 코어(골드 ×75) 등장' },
   { id: 'diamond', name: '다이아', icon: '💎', parent: 'gold', x: 4.7, y: 0.3, max: 1, cost: 2e5, growth: 1, desc: '다이아(골드 ×1250) 등장' },
-  { id: 'divine', name: '신성', icon: '✨', parent: 'diamond', x: 4.7, y: 1.6, max: 30, cost: 3e6, growth: 1.5, desc: '모든 골드 +30%' },
+  { id: 'divine', name: '신성', icon: '✨', parent: 'diamond', x: 4.7, y: 1.6, max: 30, cost: 3e6, growth: 1.5, desc: '모든 골드 +30%, 코스믹 오브(골드 ×10000) 등장' },
   // 아래: 스킬
   { id: 'fire', name: '화염', icon: '🔥', parent: 'swipe', x: 0, y: 1.3, max: 50, cost: 300, growth: 1.38, desc: '2초마다 폭발 (범위 피해)' },
   { id: 'lightning', name: '번개', icon: '⚡', parent: 'fire', x: 0.9, y: 2.3, max: 50, cost: 2500, growth: 1.38, desc: '1.2초마다 연쇄 번개' },
