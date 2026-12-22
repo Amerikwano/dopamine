@@ -10,7 +10,7 @@ function ac() {
 function tone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.5, slide = 1) {
   const c = ac(), o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
   o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * slide), t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.004); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g); g.connect(master!); o.start(t); o.stop(t + dur);
 }
 function noise(dur: number, vol = 0.4) {
@@ -20,12 +20,19 @@ function noise(dur: number, vol = 0.4) {
 }
 export const sfx = {
   rub: () => tone(300 + Math.random() * 200, 0.04, 'triangle', 0.12, 1.3),
-  pop: (k: Kind) => { const f = { orb: 700, crystal: 900, gold: 520, diamond: 1200 }[k]; tone(f, 0.12, 'triangle', 0.35, 1.6); if (k !== 'orb') setTimeout(() => tone(f * 1.5, 0.15, 'sine', 0.25), 60); },
+  // 뽁! 짧게 위로 튀는 방울 소리 + 아주 짧은 클릭
+  pop: (k: Kind) => {
+    const base = { orb: 380, crystal: 460, gold: 300, diamond: 560 }[k] * (0.9 + Math.random() * 0.2);
+    tone(base, 0.06, 'sine', 0.55, 3.2); noise(0.012, 0.25);
+    if (k !== 'orb') setTimeout(() => { tone(base * 1.6, 0.07, 'sine', 0.45, 2.6); noise(0.01, 0.2); }, 55);
+    if (k === 'diamond') setTimeout(() => tone(base * 2.4, 0.12, 'triangle', 0.3, 1.8), 110);
+  },
   buy: () => { tone(520, 0.1, 'triangle', 0.4, 1.5); setTimeout(() => tone(780, 0.15, 'triangle', 0.4, 1.3), 70); },
-  skill: (id: 'fire' | 'lightning' | 'ice' | 'blackhole') => {
+  skill: (id: 'fire' | 'lightning' | 'ice' | 'blackhole' | 'poison') => {
     if (id === 'fire') { noise(0.25, 0.2); tone(120, 0.25, 'sawtooth', 0.15, 0.5); }
     else if (id === 'lightning') { noise(0.08, 0.25); tone(1800, 0.1, 'square', 0.08, 0.3); }
     else if (id === 'ice') tone(1400, 0.3, 'sine', 0.15, 1.5);
+    else if (id === 'poison') { tone(180, 0.18, 'sine', 0.2, 0.6); setTimeout(() => tone(240, 0.12, 'sine', 0.15, 0.7), 80); }
     else tone(200, 0.6, 'sawtooth', 0.2, 4);
   },
   overload: () => { [262, 330, 392, 523].forEach((f, i) => setTimeout(() => tone(f, 0.8, 'sawtooth', 0.16, 1.02), i * 60)); noise(0.6, 0.25); },

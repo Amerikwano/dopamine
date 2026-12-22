@@ -2,10 +2,10 @@
 import { FIELD, KINDS, SESS, SESS_BY, TREE, TREE_BY, type Kind, type SessId, type TreeId } from '../../data/content';
 
 export const SAVE_VERSION = 2;
-export type Obj = { id: number; kind: Kind; x: number; y: number; hp: number; max: number; frozen: number };
+export type Obj = { id: number; kind: Kind; x: number; y: number; hp: number; max: number; frozen: number; poison: number; pdps: number };
 export type Field = {
   objs: Obj[]; nextId: number; spawn: number;
-  timers: { fire: number; lightning: number; ice: number; dimension: number };
+  timers: { fire: number; lightning: number; ice: number; dimension: number; poison: number };
   bh: { x: number; y: number; t: number } | null;
   auto: { x: number; y: number; tx: number; ty: number };
   gauge: number; over: number;
@@ -17,6 +17,7 @@ export type GameState = {
   sess: { money: number; earned: number; time: number; lv: Partial<Record<SessId, number>> };
   stats: { clockOuts: number; totalEarned: number; bestSession: number; totalBroken: number; totalOverloads: number; playTime: number; ppEarned: number };
   clearedAt: number | null;
+  dev: boolean;                     // 개발자 모드: 골드 무한, 퇴근해도 근무 스킬 유지
   settings: { soundEnabled: boolean; vibrationEnabled: boolean; quality: 'high' | 'low' };
   metadata: { createdAt: number; updatedAt: number };
   field: Field;                     // 저장하지 않음(로드 시 새로 생성)
@@ -28,19 +29,20 @@ export type GameEvent =
   | { type: 'fire'; x: number; y: number; r: number }
   | { type: 'lightning'; pts: { x: number; y: number }[] }
   | { type: 'ice' }
+  | { type: 'poison'; ids: number[] }
   | { type: 'blackhole'; x: number; y: number }
   | { type: 'overloadStart' } | { type: 'overloadEnd' }
   | { type: 'buy'; id: SessId | TreeId }
   | { type: 'clear' };
 
-const newField = (): Field => ({ objs: [], nextId: 1, spawn: 0, timers: { fire: 0, lightning: 0, ice: 0, dimension: 0 }, bh: null, auto: { x: 50, y: 70, tx: 50, ty: 70 }, gauge: 0, over: 0 });
+const newField = (): Field => ({ objs: [], nextId: 1, spawn: 0, timers: { fire: 0, lightning: 0, ice: 0, dimension: 0, poison: 0 }, bh: null, auto: { x: 50, y: 70, tx: 50, ty: 70 }, gauge: 0, over: 0 });
 
 export function newGame(now = Date.now()): GameState {
   return {
     version: SAVE_VERSION, pp: 0, tree: { hub: 1 },
     sess: { money: 0, earned: 0, time: 0, lv: {} },
     stats: { clockOuts: 0, totalEarned: 0, bestSession: 0, totalBroken: 0, totalOverloads: 0, playTime: 0, ppEarned: 0 },
-    clearedAt: null,
+    clearedAt: null, dev: false,
     settings: { soundEnabled: true, vibrationEnabled: true, quality: 'high' },
     metadata: { createdAt: now, updatedAt: now },
     field: newField(),
@@ -57,13 +59,13 @@ export function power(s: GameState) {
     dps: 50 * (1 + 0.3 * sl(s, 'swipe')) * (1 + 0.5 * tl(s, 'd1')) * 2 ** tl(s, 'd2') * 1.15 ** tl(s, 'infD'),
     brush: 6 + sl(s, 'brush') + 2 * tl(s, 'brush'),
     crit: 0.08 * tl(s, 'crit'),
-    value: (1 + 0.2 * sl(s, 'value')) * 2 ** Math.floor(sl(s, 'value') / 10) * (1 + 0.5 * tl(s, 'v1')) * 2 ** tl(s, 'v2') * (1 + 0.3 * sl(s, 'divine')) * 1.15 ** tl(s, 'infV'),
+    value: (1 + 0.2 * sl(s, 'value')) * 1.5 ** Math.floor(sl(s, 'value') / 10) * (1 + 0.5 * tl(s, 'v1')) * 2 ** tl(s, 'v2') * (1 + 0.3 * sl(s, 'divine')) * 1.15 ** tl(s, 'infV'),
     spawnPerSec: 2 * (1 + 0.15 * sl(s, 'spawn')),
     maxObjs: 9 + sl(s, 'count'),
     chance: {
-      crystal: tl(s, 'crystal') ? 0.04 + 0.02 * rare : 0,
-      gold: tl(s, 'gold') ? 0.01 + 0.008 * rare : 0,
-      diamond: tl(s, 'diamond') ? 0.002 + 0.003 * rare : 0,
+      crystal: sl(s, 'crystal') ? 0.04 + 0.02 * rare : 0,
+      gold: sl(s, 'gold') ? 0.01 + 0.008 * rare : 0,
+      diamond: sl(s, 'diamond') ? 0.002 + 0.003 * rare : 0,
     },
     auto: 0.3 * tl(s, 'auto'),
     overDur: 6 + 2 * tl(s, 'overT'),
@@ -72,22 +74,32 @@ export function power(s: GameState) {
 
 export const sessCost = (s: GameState, id: SessId) => {
   const d = SESS_BY[id];
-  return id === 'final' ? d.base : Math.ceil(d.base * d.growth ** sl(s, id) * (1 - 0.06 * tl(s, 'discount')));
+  return id === 'final' ? d.cost : Math.ceil(d.cost * d.growth ** sl(s, id) * (1 - 0.06 * tl(s, 'discount')));
 };
-export const sessAvailable = (s: GameState, id: SessId) => !SESS_BY[id].need || tl(s, SESS_BY[id].need!) > 0;
+export const sessVisible = (s: GameState, id: SessId) => { const p = SESS_BY[id].parent; return !p || sl(s, p) > 0; };
+export const sessReqMet = (s: GameState, id: SessId) => sessVisible(s, id) && (SESS_BY[id].also ?? []).every((a) => sl(s, a) > 0);
+/** 퇴근 트리 버프로 받는 근무 시작 레벨 */
+export function startLevels(s: GameState): GameState['sess']['lv'] {
+  const lv: GameState['sess']['lv'] = {}, h = tl(s, 'head'), k = tl(s, 'skillStart'), r = tl(s, 'rareStart');
+  if (h) { lv.swipe = 3 * h; lv.value = 3 * h; }
+  if (k) { lv.swipe = Math.max(lv.swipe ?? 0, 1); lv.fire = 2 * k; lv.lightning = 2 * k; }
+  if (r) { lv.swipe = Math.max(lv.swipe ?? 0, 1); lv.value = Math.max(lv.value ?? 0, 1); lv.crystal = 1; if (r >= 2) lv.gold = 1; if (r >= 3) lv.diamond = 1; }
+  return lv;
+}
+export const DEV_MONEY = 1e30;
 export const treeCost = (s: GameState, id: TreeId) => Math.ceil(TREE_BY[id].cost * TREE_BY[id].growth ** tl(s, id));
 /** 트리 노드가 보이는지(부모를 1레벨 이상 찍음) / 살 수 있는 조건을 만족하는지 */
 export const treeVisible = (s: GameState, id: TreeId) => { const p = TREE_BY[id].parent; return !p || tl(s, p) > 0; };
 export const treeReqMet = (s: GameState, id: TreeId) => treeVisible(s, id) && (TREE_BY[id].also ?? []).every((a) => tl(s, a) > 0);
 export const startMoney = (s: GameState) => (tl(s, 'start') ? 10 ** (tl(s, 'start') + 1) : 0);
 /** 퇴근 시 받을 PP: (이번 근무 번 골드 / 200)^0.5 × 보너스 */
-export const ppFor = (s: GameState) => Math.floor(Math.sqrt(s.sess.earned / 200) * (1 + 0.25 * tl(s, 'pp1')) * 1.5 ** tl(s, 'pp2'));
+export const ppFor = (s: GameState) => Math.floor((s.sess.earned / 200) ** 0.38 * (1 + 0.25 * tl(s, 'pp1')) * 1.5 ** tl(s, 'pp2'));
 export const goldPerSecEstimate = (s: GameState) => s.sess.time > 5 ? s.sess.earned / s.sess.time : 0;
 
 // ── 행동 ──
 export function buySess(s: GameState, id: SessId): GameEvent[] {
   const d = SESS_BY[id], c = sessCost(s, id);
-  if (s.clearedAt || !sessAvailable(s, id) || sl(s, id) >= d.max || s.sess.money < c) return [];
+  if (s.clearedAt || !sessReqMet(s, id) || sl(s, id) >= d.max || s.sess.money < c) return [];
   s.sess.money -= c; s.sess.lv[id] = sl(s, id) + 1;
   if (id === 'final') { s.clearedAt = Date.now(); return [{ type: 'buy', id }, { type: 'clear' }]; }
   return [{ type: 'buy', id }];
@@ -105,12 +117,18 @@ export function respec(s: GameState) {
   s.pp += back; s.tree = { hub: 1 };
   return back;
 }
+/** 개발자 모드 켜기/끄기 */
+export function setDev(s: GameState, on: boolean) {
+  s.dev = on;
+  if (on) { s.sess.money = DEV_MONEY; s.pp = Math.max(s.pp, 1e9); }
+  else s.sess.money = Math.min(s.sess.money, 1e6);
+}
 /** 퇴근: PP 지급, 근무 스킬·골드 초기화 */
 export function clockOut(s: GameState) {
   const pp = ppFor(s);
   s.pp += pp; s.stats.ppEarned += pp; s.stats.clockOuts += 1;
   s.stats.bestSession = Math.max(s.stats.bestSession, s.sess.earned);
-  s.sess = { money: startMoney(s), earned: 0, time: 0, lv: {} };
+  s.sess = { money: s.dev ? DEV_MONEY : startMoney(s), earned: 0, time: 0, lv: s.dev ? s.sess.lv : startLevels(s) }; // 개발자 모드: 스킬 유지
   s.field = newField();
   return pp;
 }
@@ -130,7 +148,7 @@ function spawnOne(s: GameState) {
     x = k.r + 3 + Math.random() * (FIELD.w - 2 * (k.r + 3)); y = k.r + 3 + Math.random() * (FIELD.h - 2 * (k.r + 3));
     if (f.objs.every((o) => Math.hypot(o.x - x, o.y - y) > KINDS[o.kind].r + k.r + 1)) break;
   }
-  f.objs.push({ id: f.nextId++, kind, x, y, hp: k.hp, max: k.hp, frozen: 0 });
+  f.objs.push({ id: f.nextId++, kind, x, y, hp: k.hp, max: k.hp, frozen: 0, poison: 0, pdps: 0 });
 }
 function damage(s: GameState, o: Obj, dmg: number, ev: GameEvent[], crit = false) {
   if (o.hp <= 0) return;
@@ -140,7 +158,7 @@ function damage(s: GameState, o: Obj, dmg: number, ev: GameEvent[], crit = false
   const f = s.field, k = KINDS[o.kind];
   const gold = k.value * power(s).value * (f.over > 0 ? 5 : 1);
   s.sess.money += gold; s.sess.earned += gold; s.stats.totalEarned += gold; s.stats.totalBroken += 1;
-  if (tl(s, 'overload') && f.over <= 0) {
+  if (sl(s, 'overload') && f.over <= 0) {
     f.gauge = Math.min(100, f.gauge + k.gauge);
     if (f.gauge >= 100) { f.gauge = 0; f.over = power(s).overDur; s.stats.totalOverloads += 1; ev.push({ type: 'overloadStart' }); }
   }
@@ -159,6 +177,7 @@ export function tick(s: GameState, dtRaw: number, ptr: Pointer): GameEvent[] {
   const ev: GameEvent[] = [];
   if (s.clearedAt) return ev;
   const dt = Math.min(Math.max(dtRaw, 0), 1), f = s.field, p = power(s);
+  if (s.dev) s.sess.money = DEV_MONEY;
   s.sess.time += dt; s.stats.playTime += dt;
   // 생성
   const cap = f.over > 0 ? p.maxObjs * 2 : p.maxObjs;
@@ -182,7 +201,7 @@ export function tick(s: GameState, dtRaw: number, ptr: Pointer): GameEvent[] {
     const r = 12 + lv('fire') * 0.2;
     ev.push({ type: 'fire', x: t.x, y: t.y, r });
     for (const o of near(f, t.x, t.y, r)) damage(s, o, p.dps * 0.6 * lv('fire'), ev);
-    if (tl(s, 'plasma')) chain(s, t, 3, p.dps * 0.3 * lv('fire'), ev);
+    if (sl(s, 'plasma')) chain(s, t, 3, p.dps * 0.3 * lv('fire'), ev);
   }
   if (lv('lightning')) for (T.lightning += dt; T.lightning >= 1.2; T.lightning -= 1.2) {
     const t = randomObj(f); if (!t) break;
@@ -201,6 +220,12 @@ export function tick(s: GameState, dtRaw: number, ptr: Pointer): GameEvent[] {
     }
     if ((b.t -= dt) <= 0) f.bh = null;
   }
+  if (lv('poison')) for (T.poison += dt; T.poison >= 1.5; T.poison -= 1.5) {
+    const pool = f.objs.filter((o) => o.hp > 0).sort(() => Math.random() - 0.5).slice(0, 1 + Math.floor(lv('poison') / 4));
+    pool.forEach((o) => { o.poison = 4; o.pdps = p.dps * 0.35 * lv('poison'); });
+    if (pool.length) ev.push({ type: 'poison', ids: pool.map((o) => o.id) });
+  }
+  for (const o of f.objs) if (o.poison > 0 && o.hp > 0) { o.poison -= dt; damage(s, o, o.pdps * dt, ev); }
   f.objs.forEach((o) => { if (o.frozen > 0) o.frozen -= dt; });
   f.objs = f.objs.filter((o) => o.hp > 0);
   if (f.over > 0 && (f.over -= dt) <= 0) { f.over = 0; ev.push({ type: 'overloadEnd' }); }
@@ -231,7 +256,7 @@ export function restore(raw: unknown): GameState | null {
     return o;
   };
   return {
-    ...b, pp: Math.max(0, r.pp), clearedAt: r.clearedAt ?? null,
+    ...b, pp: Math.max(0, r.pp), clearedAt: r.clearedAt ?? null, dev: !!r.dev,
     tree: { ...clampLv(r.tree, TREE), hub: 1 },
     sess: { money: Math.max(0, r.sess.money), earned: Math.max(0, r.sess.earned || 0), time: r.sess.time || 0, lv: clampLv(r.sess.lv, SESS) },
     stats: { ...b.stats, ...r.stats }, settings: { ...b.settings, ...r.settings }, metadata: { ...b.metadata, ...r.metadata },

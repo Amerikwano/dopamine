@@ -1,7 +1,7 @@
 // 밸런스 시뮬레이션: SIM=1 npx vitest run balance  (평소 테스트에서는 건너뜀)
 import { it } from 'vitest';
 import { SESS, TREE } from '../../data/content';
-import { buySess, buyTree, clockOut, fmt, newGame, ppFor, sessAvailable, sessCost, tick, treeCost, treeReqMet, type Pointer } from './engine';
+import { buySess, buyTree, clockOut, fmt, newGame, ppFor, sessReqMet, sessCost, tick, treeCost, treeReqMet, type Pointer } from './engine';
 
 import { appendFileSync } from 'fs';
 const out: string[] = [];
@@ -13,11 +13,11 @@ it.skipIf(!process.env.SIM)('time to clear', () => {
     const ph = (t * 150) % 200, row = Math.floor((t * 150) / 100) % 7;
     ptr = (t % 20) > 18 ? null : { down: true, x: ph < 100 ? ph : 200 - ph, y: 10 + row * 20 };
     tick(s, dt, ptr); t += dt;
-    if (sessAvailable(s, 'final') && s.sess.money >= 1e12) buySess(s, 'final');
+    if (sessReqMet(s, 'final') && s.sess.money >= 1e13) buySess(s, 'final');
     // 가장 싼 근무 스킬 구매 (해방 자격이 있으면 1조 모을 때까지 큰 지출 자제)
     for (let k = 0; k < 20; k++) {
-      const c = SESS.filter((d) => sessAvailable(s, d.id)).map((d) => ({ id: d.id, c: sessCost(s, d.id) })).sort((a, b) => a.c - b.c)[0];
-      if (!c || (sessAvailable(s, 'final') && c.id !== 'final' && c.c > s.sess.money * 0.01) || !buySess(s, c.id).length) break;
+      const c = SESS.filter((d) => sessReqMet(s, d.id) && (s.sess.lv[d.id] ?? 0) < d.max).map((d) => ({ id: d.id, c: sessCost(s, d.id) })).sort((a, b) => a.c - b.c)[0];
+      if (!c || (sessReqMet(s, 'final') && c.id !== 'final' && c.c > s.sess.money * 0.01) || !buySess(s, c.id).length) break;
     }
     // 퇴근: 이번 근무 PP가 지금까지 번 PP 이상이거나 10분 이상 근무
     if (ppFor(s) >= Math.max(3, s.stats.ppEarned) || (s.sess.time > 600 && ppFor(s) > 0)) {

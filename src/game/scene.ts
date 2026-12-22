@@ -73,7 +73,7 @@ export class FieldScene extends Phaser.Scene {
       const { img, ring } = sp;
       img.setPosition(this.X(o.x), this.Y(o.y));
       const hit = time - sp.flash < 70;
-      img.setTint(hit ? 0xffffff : o.frozen > 0 ? 0xbff8ff : 0xffffff).setAlpha(hit ? 0.75 : 1);
+      img.setTint(hit ? 0xffffff : o.poison > 0 ? 0x9dff8a : o.frozen > 0 ? 0xbff8ff : 0xffffff).setAlpha(hit ? 0.75 : 1);
       if (hit) img.setPosition(img.x + Phaser.Math.Between(-2, 2), img.y + Phaser.Math.Between(-2, 2));
       img.rotation += o.kind === 'orb' ? 0 : 0.01;
       ring.clear();
@@ -82,6 +82,10 @@ export class FieldScene extends Phaser.Scene {
         ring.lineStyle(3, KINDS[o.kind].color, 1); ring.beginPath(); ring.arc(img.x, img.y, size * 0.48, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * o.hp) / o.max); ring.strokePath();
       }
       if (o.frozen > 0) { ring.lineStyle(2, 0x8ff3ff, 0.8); ring.strokeCircle(img.x, img.y, size * 0.56); }
+      if (o.poison > 0) { // 독: 초록 방울이 보글보글
+        ring.lineStyle(2, 0x5dff6a, 0.8); ring.strokeCircle(img.x, img.y, size * 0.6);
+        if (Math.random() < 0.15) { const b = this.add.circle(img.x + Phaser.Math.Between(-8, 8), img.y, 2 + Math.random() * 3, 0x5dff6a, 0.8).setDepth(6); this.tweens.add({ targets: b, y: b.y - 26, alpha: 0, duration: 600, onComplete: () => b.destroy() }); }
+      }
     }
     for (const [id, sp] of this.sprites) if (!seen.has(id)) { sp.img.destroy(); sp.ring.destroy(); this.sprites.delete(id); }
 
@@ -111,14 +115,31 @@ export class FieldScene extends Phaser.Scene {
   }
   private burst(x: number, y: number, color: number, n: number) { this.sparks.setParticleTint(color); this.sparks.explode(this.low ? Math.ceil(n / 3) : n, x, y); }
 
+  /** 방울 터짐: 번쩍 + 충격파 링 2겹 + 방울 껍질 조각 + 반짝이 별 + 골드 팝업 */
+  private pop(kind: Kind, fx: number, fy: number, gold: number) {
+    const k = KINDS[kind], x = this.X(fx), y = this.Y(fy), size = k.r * 2.6 * this.k, big = kind !== 'orb';
+    const ghost = this.add.image(x, y, kind).setDisplaySize(size, size).setBlendMode(Phaser.BlendModes.ADD).setDepth(6);
+    this.tweens.add({ targets: ghost, scale: ghost.scale * 1.8, alpha: 0, duration: 180, ease: 'Cubic.out', onComplete: () => ghost.destroy() });
+    const flash = this.add.circle(x, y, size * 0.45, 0xffffff, 0.9).setBlendMode(Phaser.BlendModes.ADD).setDepth(6);
+    this.tweens.add({ targets: flash, scale: 0.1, alpha: 0, duration: 140, onComplete: () => flash.destroy() });
+    [0, 90].forEach((delay, i) => {
+      const ring = this.add.circle(x, y, size * 0.4, 0, 0).setStrokeStyle(i ? 2 : 4, i ? 0xffffff : k.color, 1).setDepth(6);
+      this.tweens.add({ targets: ring, scale: big ? 3.2 : 2.2, alpha: 0, delay, duration: 380, ease: 'Cubic.out', onComplete: () => ring.destroy() });
+    });
+    this.burst(x, y, k.color, big ? 46 : 22); this.burst(x, y, 0xffffff, big ? 16 : 8);
+    if (!this.low) for (let i = 0; i < (big ? 8 : 4); i++) { // 반짝이 별
+      const a = Math.random() * Math.PI * 2, d = size * (0.8 + Math.random() * 1.4);
+      const st = this.add.star(x, y, 4, 2, 6, i % 2 ? GOLD : k.color).setBlendMode(Phaser.BlendModes.ADD).setDepth(7);
+      this.tweens.add({ targets: st, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, angle: 180, scale: { from: 1.2, to: 0 }, duration: 420 + Math.random() * 200, ease: 'Cubic.out', onComplete: () => st.destroy() });
+    }
+    if (big) { this.burst(x, y, GOLD, 24); this.cameras.main.shake(kind === 'diamond' ? 220 : 90, kind === 'diamond' ? 0.01 : 0.004); }
+    this.popup(x, y, `+${fmt(gold)}`, big ? k.css : '#ffd34d', big ? 22 : 16);
+  }
+
   private onEvent(e: GameEvent) {
     if (e.type === 'hit') { const sp = this.sprites.get(e.id); if (sp) sp.flash = this.now; if (e.crit && Math.random() < 0.3) this.popup(this.X(e.x), this.Y(e.y) - 14, '크리!', '#ffffff', 12); }
-    else if (e.type === 'break') {
-      const k = KINDS[e.kind], x = this.X(e.x), y = this.Y(e.y);
-      this.burst(x, y, k.color, e.kind === 'orb' ? 14 : 40); if (e.kind !== 'orb') this.burst(x, y, GOLD, 20);
-      this.popup(x, y, `+${fmt(e.gold)}`, e.kind === 'orb' ? '#ffd34d' : k.css, e.kind === 'orb' ? 15 : 20);
-      if (e.kind === 'diamond') this.cameras.main.shake(160, 0.008);
-    } else if (e.type === 'fire') {
+    else if (e.type === 'break') this.pop(e.kind, e.x, e.y, e.gold);
+    else if (e.type === 'fire') {
       const x = this.X(e.x), y = this.Y(e.y), c = this.add.circle(x, y, 4, 0xff5a36, 0.8).setBlendMode(Phaser.BlendModes.ADD).setDepth(4);
       this.tweens.add({ targets: c, radius: e.r * this.k, alpha: 0, duration: 380, onComplete: () => c.destroy() });
       this.burst(x, y, 0xff5a36, 26);
