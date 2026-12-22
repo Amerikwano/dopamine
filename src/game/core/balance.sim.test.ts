@@ -13,7 +13,7 @@ it.skipIf(!process.env.SIM)('time to clear', () => {
     const ph = (t * 150) % 200, row = Math.floor((t * 150) / 100) % 7;
     ptr = (t % 20) > 18 ? null : { down: true, x: ph < 100 ? ph : 200 - ph, y: 10 + row * 20 };
     tick(s, dt, ptr); t += dt;
-    if (sessReqMet(s, 'final') && s.sess.money >= 1e14) buySess(s, 'final');
+    if (sessReqMet(s, 'final') && s.sess.money >= 3e14) buySess(s, 'final');
     // 가장 싼 근무 스킬 구매 (해방 자격이 있으면 1조 모을 때까지 큰 지출 자제)
     for (let k = 0; k < 20; k++) {
       const c = SESS.filter((d) => sessReqMet(s, d.id) && (s.sess.lv[d.id] ?? 0) < d.max).map((d) => ({ id: d.id, c: sessCost(s, d.id) })).sort((a, b) => a.c - b.c)[0];

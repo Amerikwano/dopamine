@@ -17,7 +17,7 @@ export const KINDS: Record<Kind, { name: string; hp: number; value: number; r: n
 /** 등장 조건 안내 (도감용) */
 export const KIND_HINT: Record<Kind, string> = { orb: '기본', twin: '기본 · 터지면 3개로 분열', runner: '기본 · 손가락을 피해 도망', fever: '생성 속도 해금 · 터지면 5초간 골드 ×2', rainbow: '번개 해금 · 터지면 화면 전체 공격', chest: '골드 코어 해금 · 터지면 보석이 쏟아짐', bomb: '화염 해금 · 터지면 주변 폭발', crystal: '크리스탈 해금', star: '희귀 출현 · 3.5초 뒤 사라짐', gold: '골드 코어 해금', diamond: '다이아 해금', cosmic: '신성 해금' };
 export const FIELD = { w: 100, h: 140 };
-export const FINAL_COST = 1e14; // 도파민 해방: 100조 골드
+export const FINAL_COST = 3e14; // 도파민 해방: 300조 골드
 
 /** 트리 노드 공통 형태. x,y는 격자 좌표, 부모를 1레벨 이상 찍어야 보이고 살 수 있다. also는 추가 조건. */
 export type NodeDef<T extends string> = { id: T; name: string; icon: string; parent: T | null; x: number; y: number; max: number; cost: number; growth: number; desc: string; also?: T[] };
@@ -32,8 +32,8 @@ export const SESS: NodeDef<SessId>[] = [
   { id: 'swipe', name: '스와이프', icon: '👆', parent: null, x: 0, y: 0, max: 100, cost: 8, growth: 1.27, desc: '수집 피해 +30%' },
   // 위: 손
   { id: 'brush', name: '브러시', icon: '⭕', parent: 'swipe', x: 0, y: -1.3, max: 12, cost: 60, growth: 1.7, desc: '수집 범위 +1' },
-  { id: 'count', name: '최대 개수', icon: '🫧', parent: 'brush', x: -0.9, y: -2.3, max: 24, cost: 50, growth: 1.45, desc: '화면 최대 오브 +1' },
-  { id: 'spawn', name: '생성 속도', icon: '🌱', parent: 'brush', x: 0.9, y: -2.3, max: 30, cost: 40, growth: 1.4, desc: '오브가 15% 더 빨리 생겨요' },
+  { id: 'count', name: '최대 개수', icon: '🫧', parent: 'brush', x: -0.9, y: -2.3, max: 24, cost: 50, growth: 1.45, desc: '화면 최대 오브 +2' },
+  { id: 'spawn', name: '생성 속도', icon: '🌱', parent: 'brush', x: 0.9, y: -2.3, max: 30, cost: 40, growth: 1.4, desc: '오브가 20% 더 빨리 생겨요' },
   // 오른쪽: 가치
   { id: 'value', name: '오브 가치', icon: '💗', parent: 'swipe', x: 1.3, y: 0, max: 100, cost: 15, growth: 1.32, desc: '모든 골드 +20%, 10레벨마다 ×1.5' },
   { id: 'crystal', name: '크리스탈', icon: '🔮', parent: 'value', x: 2.4, y: -0.7, max: 1, cost: 200, growth: 1, desc: '크리스탈(골드 ×6) 등장' },
@@ -50,7 +50,7 @@ export const SESS: NodeDef<SessId>[] = [
   { id: 'overload', name: '오버로드', icon: '🚀', parent: 'lightning', x: 1.1, y: 3.8, max: 1, cost: 2e4, growth: 1, desc: '부술수록 게이지가 차고, 가득 차면 골드 ×5' },
   { id: 'dimension', name: '차원', icon: '🌀', parent: 'ice', x: -1.8, y: 3.1, max: 40, cost: 2e5, growth: 1.42, desc: '6초마다 블랙홀이 빨아들여요' },
   // 왼쪽: 최종 목표
-  { id: 'final', name: '도파민 해방', icon: '🌈', parent: 'swipe', x: -1.6, y: 0, max: 1, cost: FINAL_COST, growth: 1, also: ['diamond', 'divine', 'plasma', 'poison', 'dimension', 'overload'], desc: '100조 골드! 사면 게임 클리어' },
+  { id: 'final', name: '도파민 해방', icon: '🌈', parent: 'swipe', x: -1.6, y: 0, max: 1, cost: FINAL_COST, growth: 1, also: ['diamond', 'divine', 'plasma', 'poison', 'dimension', 'overload'], desc: '300조 골드! 사면 게임 클리어' },
 ];
 
 /** 퇴근 트리 (PP로 구매, 영구). 근무를 시작할 때 받는 버프 */

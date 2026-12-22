@@ -62,8 +62,8 @@ export function power(s: GameState) {
     brush: 6 + sl(s, 'brush') + 2 * tl(s, 'brush'),
     crit: 0.08 * tl(s, 'crit'),
     value: (1 + 0.2 * sl(s, 'value')) * 1.5 ** Math.floor(sl(s, 'value') / 10) * (1 + 0.5 * tl(s, 'v1')) * 2 ** tl(s, 'v2') * (1 + 0.3 * sl(s, 'divine')) * 1.15 ** tl(s, 'infV'),
-    spawnPerSec: 2 * (1 + 0.15 * sl(s, 'spawn')),
-    maxObjs: 9 + sl(s, 'count'),
+    spawnPerSec: 4 * (1 + 0.2 * sl(s, 'spawn')),
+    maxObjs: 16 + 2 * sl(s, 'count'),
     chance: {
       crystal: sl(s, 'crystal') ? 0.04 + 0.02 * rare : 0,
       gold: sl(s, 'gold') ? 0.01 + 0.008 * rare : 0,
@@ -84,7 +84,7 @@ export function power(s: GameState) {
 
 export const sessCost = (s: GameState, id: SessId) => {
   const d = SESS_BY[id];
-  return id === 'final' ? d.cost : Math.ceil(d.cost * d.growth ** sl(s, id) * (1 - 0.06 * tl(s, 'discount')));
+  return id === 'final' ? d.cost : Math.ceil(3 * d.cost * d.growth ** sl(s, id) * (1 - 0.06 * tl(s, 'discount')));
 };
 export const sessVisible = (s: GameState, id: SessId) => { const p = SESS_BY[id].parent; return !p || sl(s, p) > 0; };
 export const sessReqMet = (s: GameState, id: SessId) => sessVisible(s, id) && (SESS_BY[id].also ?? []).every((a) => sl(s, a) > 0);
@@ -103,7 +103,7 @@ export const treeVisible = (s: GameState, id: TreeId) => { const p = TREE_BY[id]
 export const treeReqMet = (s: GameState, id: TreeId) => treeVisible(s, id) && (TREE_BY[id].also ?? []).every((a) => tl(s, a) > 0);
 export const startMoney = (s: GameState) => (tl(s, 'start') ? 10 ** (tl(s, 'start') + 1) : 0);
 /** 퇴근 시 받을 PP: (이번 근무 번 골드 / 200)^0.5 × 보너스 */
-export const ppFor = (s: GameState) => Math.floor((s.sess.earned / 200) ** 0.38 * (1 + 0.25 * tl(s, 'pp1')) * 1.5 ** tl(s, 'pp2'));
+export const ppFor = (s: GameState) => Math.floor((s.sess.earned / 600) ** 0.38 * (1 + 0.25 * tl(s, 'pp1')) * 1.5 ** tl(s, 'pp2'));
 export const goldPerSecEstimate = (s: GameState) => s.sess.time > 5 ? s.sess.earned / s.sess.time : 0;
 
 // ── 행동 ──
@@ -223,9 +223,9 @@ export function tick(s: GameState, dtRaw: number, ptr: Pointer): GameEvent[] {
   // 생성
   const cap = f.over > 0 ? p.maxObjs * 2 : p.maxObjs;
   f.spawn += dt * p.spawnPerSec * (f.over > 0 ? 3 : 1);
-  if (f.objs.length === 0 && f.spawn < 1) f.spawn = 1;
+  if (f.objs.length === 0 && f.spawn < 1) f.spawn = Math.ceil(cap / 2); // 비면 한 번에 반쯤 채움
   while (f.spawn >= 1) { f.spawn -= 1; if (f.objs.length < cap) spawnOne(s); }
-  if (f.spawn > 3) f.spawn = 3;
+  if (f.spawn > 5) f.spawn = 5;
   // 문지르기 (손가락 + 자동 브러시)
   if (ptr?.down) brush(s, ptr.x, ptr.y, p.dps * dt, ev);
   if (p.auto > 0 && !ptr?.down) {

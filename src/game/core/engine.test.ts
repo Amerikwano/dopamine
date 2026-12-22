@@ -15,7 +15,7 @@ describe('근무', () => {
   it('근무 트리는 골드로 사고, 부모를 찍어야 자식을 살 수 있다', () => {
     const s = newGame(0); s.sess.money = 1e6;
     expect(buySess(s, 'lightning')).toEqual([]);
-    expect(buySess(s, 'swipe').length).toBe(1); expect(sessCost(s, 'swipe')).toBe(Math.ceil(8 * 1.27));
+    expect(buySess(s, 'swipe').length).toBe(1); expect(sessCost(s, 'swipe')).toBe(Math.ceil(3 * 8 * 1.27));
     expect(buySess(s, 'fire').length).toBe(1); expect(buySess(s, 'lightning').length).toBe(1);
   });
   it('새 오브: 분열 방울은 3개로 나뉘고, 행운의 별은 시간이 지나면 사라진다', () => {
@@ -31,7 +31,7 @@ describe('근무', () => {
   it('엔딩 취소: 해방을 되돌리고 골드를 돌려받아 계속한다', () => {
     const s = newGame(0); s.clearedAt = 1; s.sess.lv.final = 1; s.sess.money = 5;
     undoClear(s);
-    expect(s.clearedAt).toBeNull(); expect(s.sess.lv.final).toBe(0); expect(s.sess.money).toBe(5 + 1e14);
+    expect(s.clearedAt).toBeNull(); expect(s.sess.lv.final).toBe(0); expect(s.sess.money).toBe(5 + 3e14);
   });
   it('새 오브 2: 피버는 골드 ×2, 보물 상자는 보석을 쏟고, 도망 방울은 손가락을 피한다', () => {
     const s = newGame(0); s.sess.lv = { swipe: 1 }; s.field.spawn = -99;
@@ -56,7 +56,7 @@ describe('근무', () => {
   it('퇴근하면 PP를 받고 근무 스킬·골드가 초기화된다', () => {
     const s = newGame(0); s.sess.earned = 20000; s.sess.money = 5000; s.sess.lv.swipe = 5;
     const pp = clockOut(s);
-    expect(pp).toBe(Math.floor(100 ** 0.38)); expect(s.pp).toBe(pp); expect(s.sess.money).toBe(0); expect(s.sess.lv).toEqual({});
+    expect(pp).toBe(Math.floor((20000 / 600) ** 0.38)); expect(s.pp).toBe(pp); expect(s.sess.money).toBe(0); expect(s.sess.lv).toEqual({});
     expect(ppFor(s)).toBe(0);
   });
 });
@@ -83,12 +83,12 @@ describe('영구 트리', () => {
     setDev(s, false); clockOut(s); expect(s.sess.lv).toEqual({});
   });
   it('출근 자금', () => { const s = newGame(0); s.tree.start = 2; expect(startMoney(s)).toBe(1000); clockOut(s); expect(s.sess.money).toBe(1000); });
-  it('도파민 해방은 다른 노드도 필요하고, 100조로 사면 클리어', () => {
+  it('도파민 해방은 다른 노드도 필요하고, 300조로 사면 클리어', () => {
     const s = newGame(0); s.sess.money = 1e15;
     expect(buySess(s, 'final')).toEqual([]);
     for (const id of ['swipe', 'value', 'crystal', 'gold', 'diamond', 'divine', 'fire', 'lightning', 'poison', 'plasma', 'overload', 'ice', 'dimension'] as const) buySess(s, id);
-    s.sess.money = 1e14 - 1; expect(buySess(s, 'final')).toEqual([]);
-    s.sess.money = 1e14; expect(buySess(s, 'final').map((e) => e.type)).toEqual(['buy', 'clear']);
+    s.sess.money = 3e14 - 1; expect(buySess(s, 'final')).toEqual([]);
+    s.sess.money = 3e14; expect(buySess(s, 'final').map((e) => e.type)).toEqual(['buy', 'clear']);
     expect(s.clearedAt).not.toBeNull(); expect(tick(s, 1, null)).toEqual([]);
   });
 });
