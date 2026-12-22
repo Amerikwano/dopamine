@@ -10,6 +10,8 @@ const listeners = new Set<Listener>();
 export const onGameEvent = (l: Listener) => { listeners.add(l); return () => { listeners.delete(l); }; };
 /** 필드 위 손가락 위치 (Phaser가 쓰고 게임 루프가 읽는다) */
 export const pointer: { cur: Pointer } = { cur: null };
+/** 트리를 보는 동안 게임 일시정지 */
+export const paused = { on: false };
 
 export type Screen = 'tree' | 'work';
 type Store = {
@@ -53,7 +55,7 @@ export const useGame = create<Store>((set, get) => {
   let last = 0, raf = 0, lastUi = 0;
   const loop = (t: number) => {
     const dt = last ? (t - last) / 1000 : 0; last = t;
-    if (get().screen === 'work') emit(tick(get().game, dt, pointer.cur));
+    if (get().screen === 'work' && !paused.on) emit(tick(get().game, dt, pointer.cur));
     if (t - lastUi > 120) { lastUi = t; bump(); }
     raf = requestAnimationFrame(loop);
   };

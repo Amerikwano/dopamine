@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FINAL_COST, SESS, SESS_BY, TREE, TREE_BY, type NodeDef, type SessId, type TreeId } from './data/content';
 import { fmt, goldPerSecEstimate, ppFor, sessCost, sessReqMet, sessVisible, sl, tl, treeCost, treeReqMet, treeVisible, won } from './game/core/engine';
 import { startPhaser } from './game/scene';
-import { useGame } from './store/gameStore';
+import { paused, pointer, useGame } from './store/gameStore';
 
 export default function App() {
   const ready = useGame((s) => s.ready), screen = useGame((s) => s.screen);
@@ -81,6 +81,7 @@ function Work() {
   const [open, setOpen] = useState<false | 'sess' | 'pp'>(false);
   // 휴대폰·브라우저 뒤로가기로도 트리에서 게임으로 돌아온다
   useEffect(() => {
+    paused.on = !!open; pointer.cur = null;
     if (!open) return;
     history.pushState({ tree: 1 }, '');
     const back = () => setOpen(false);
@@ -107,6 +108,7 @@ function Work() {
           <i style={{ width: `${Math.min(100, (g.sess.money / FINAL_COST) * 100)}%` }} />
         </button>
       )}
+      <QuickBar />
       <div className="treebtns">
         <button className={`opentree${canAny ? ' can' : ''}`} onClick={() => setOpen('sess')} data-testid="open-tree">🌳 스킬 트리{canAny && <i>강화 가능</i>}</button>
         <button className="opentree pp" onClick={() => setOpen('pp')} data-testid="open-pp">🏢 퇴근 트리</button>
@@ -134,6 +136,24 @@ function Stage() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { const game = startPhaser(ref.current!); return () => game.destroy(true); }, []);
   return <div className="stage" ref={ref} data-testid="stage" />;
+}
+
+/** 필드 아래 빠른 강화 줄: 지금 찍을 수 있는 근무 트리 노드 */
+function QuickBar() {
+  const g = useGame.getState().game;
+  const list = SESS.filter((d) => d.id !== 'final' && sessReqMet(g, d.id) && sl(g, d.id) < d.max);
+  return (
+    <div className="quick" data-testid="quick">
+      {list.map((d) => {
+        const c = sessCost(g, d.id), ok = g.sess.money >= c;
+        return (
+          <button key={d.id} className={`q${ok ? ' ok' : ''}`} aria-disabled={!ok} onClick={() => ok && useGame.getState().buySess(d.id)} data-testid={`q-${d.id}`}>
+            <span className="ic">{d.icon}</span><b>{d.name}</b><small>Lv{sl(g, d.id)} · <em>{fmt(c)}</em></small>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 /** 근무 중 퇴근 트리 미리보기 (구매는 퇴근 후) */
