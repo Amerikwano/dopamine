@@ -2,7 +2,7 @@
 import { FIELD, KINDS, SESS, SESS_BY, TREE, TREE_BY, type Kind, type SessId, type TreeId } from '../../data/content';
 
 export const SAVE_VERSION = 2;
-export type Obj = { id: number; kind: Kind; x: number; y: number; hp: number; max: number; frozen: number; poison: number; pdps: number; life: number };
+export type Obj = { id: number; kind: Kind; x: number; y: number; hp: number; max: number; frozen: number; poison: number; pdps: number; life: number; r?: number };
 export type Field = {
   objs: Obj[]; nextId: number; spawn: number;
   timers: { fire: number; lightning: number; ice: number; dimension: number; poison: number };
@@ -25,7 +25,7 @@ export type GameState = {
 export type Pointer = { down: boolean; x: number; y: number } | null;
 export type GameEvent =
   | { type: 'hit'; id: number; x: number; y: number; crit: boolean }
-  | { type: 'break'; kind: Kind; x: number; y: number; gold: number }
+  | { type: 'break'; kind: Kind; x: number; y: number; gold: number; r: number }
   | { type: 'fire'; x: number; y: number; r: number }
   | { type: 'lightning'; pts: { x: number; y: number }[] }
   | { type: 'ice' }
@@ -62,18 +62,18 @@ export function power(s: GameState) {
     brush: 6 + sl(s, 'brush') + 2 * tl(s, 'brush'),
     crit: 0.08 * tl(s, 'crit'),
     value: (1 + 0.2 * sl(s, 'value')) * 1.5 ** Math.floor(sl(s, 'value') / 10) * (1 + 0.5 * tl(s, 'v1')) * 2 ** tl(s, 'v2') * (1 + 0.3 * sl(s, 'divine')) * 1.15 ** tl(s, 'infV'),
-    spawnPerSec: 4 * (1 + 0.2 * sl(s, 'spawn')),
-    maxObjs: 16 + 2 * sl(s, 'count'),
+    spawnPerSec: 4 * (1 + 0.2 * sl(s, 'spawn')) * (1 + 3 * stage(s) ** 2), // 최종으로 갈수록 폭발적으로
+    maxObjs: Math.round((16 + 2 * sl(s, 'count')) * (1 + 2.5 * stage(s))), // 후반엔 화면 가득
     chance: {
       crystal: sl(s, 'crystal') ? 0.04 + 0.02 * rare : 0,
       gold: sl(s, 'gold') ? 0.01 + 0.008 * rare : 0,
       diamond: sl(s, 'diamond') ? 0.002 + 0.003 * rare : 0,
-      twin: 0.05,
-      runner: 0.04,
+      twin: sl(s, 'gold') ? 0 : 0.05, // 상위 오브가 열리면 가치 낮은 특수 오브는 사라짐
+      runner: sl(s, 'gold') ? 0 : 0.04,
       fever: sl(s, 'spawn') ? 0.008 : 0,
       rainbow: sl(s, 'lightning') ? 0.005 : 0,
       chest: sl(s, 'gold') ? 0.003 + 0.0005 * rare : 0,
-      bomb: sl(s, 'fire') ? 0.03 : 0,
+      bomb: sl(s, 'fire') && !sl(s, 'diamond') ? 0.03 : 0,
       star: rare ? 0.003 + 0.0005 * rare : 0,
       cosmic: sl(s, 'divine') ? 0.0005 + 0.0002 * rare : 0,
     },
@@ -103,7 +103,7 @@ export const treeVisible = (s: GameState, id: TreeId) => { const p = TREE_BY[id]
 export const treeReqMet = (s: GameState, id: TreeId) => treeVisible(s, id) && (TREE_BY[id].also ?? []).every((a) => tl(s, a) > 0);
 export const startMoney = (s: GameState) => (tl(s, 'start') ? 10 ** (tl(s, 'start') + 1) : 0);
 /** 퇴근 시 받을 PP: (이번 근무 번 골드 / 200)^0.5 × 보너스 */
-export const ppFor = (s: GameState) => Math.floor((s.sess.earned / 600) ** 0.38 * (1 + 0.25 * tl(s, 'pp1')) * 1.5 ** tl(s, 'pp2'));
+export const ppFor = (s: GameState) => Math.floor((s.sess.earned / 600) ** 0.34 * (1 + 0.25 * tl(s, 'pp1')) * 1.5 ** tl(s, 'pp2'));
 export const goldPerSecEstimate = (s: GameState) => s.sess.time > 5 ? s.sess.earned / s.sess.time : 0;
 
 // ── 행동 ──
@@ -158,20 +158,36 @@ export function clockOut(s: GameState) {
 
 // ── 필드 ──
 function pickKind(s: GameState): Kind {
-  const c = power(s).chance;
+  const c = power(s).chance, base = filler(s), rank: Kind[] = ['orb', 'crystal', 'gold', 'diamond'];
   let r = Math.random();
-  for (const k of ['cosmic', 'diamond', 'star', 'chest', 'gold', 'rainbow', 'fever', 'crystal', 'runner', 'bomb', 'twin'] as const) { if (r < c[k]) return k; r -= c[k]; }
-  return 'orb';
-}
-function spawnOne(s: GameState, force?: { kind: Kind; x: number; y: number }) {
-  const f = s.field, kind = force?.kind ?? pickKind(s), k = KINDS[kind];
-  let x = 50, y = 70;
-  if (force) { f.objs.push({ id: f.nextId++, kind, x: force.x, y: force.y, hp: k.hp, max: k.hp, frozen: 0, poison: 0, pdps: 0, life: 0 }); return; }
-  for (let i = 0; i < 10; i++) {
-    x = k.r + 3 + Math.random() * (FIELD.w - 2 * (k.r + 3)); y = k.r + 3 + Math.random() * (FIELD.h - 2 * (k.r + 3));
-    if (f.objs.every((o) => Math.hypot(o.x - x, o.y - y) > KINDS[o.kind].r + k.r + 1)) break;
+  for (const k of ['cosmic', 'diamond', 'star', 'chest', 'gold', 'rainbow', 'fever', 'crystal', 'runner', 'bomb', 'twin'] as const) {
+    if (rank.includes(k) && rank.indexOf(k) <= rank.indexOf(base)) continue; // 기본보다 낮은 등급은 안 나옴
+    if (r < c[k]) return k; r -= c[k];
   }
-  f.objs.push({ id: f.nextId++, kind, x, y, hp: k.hp, max: k.hp, frozen: 0, poison: 0, pdps: 0, life: kind === 'star' ? 3.5 : 0 });
+  return base;
+}
+/** 진행도 0~1: 퇴근할수록(스테이지가 올라갈수록) 커짐 */
+/** 기본으로 깔리는 오브: 상위 오브를 해금하면 하위 오브는 더 이상 안 나옴 */
+export const filler = (s: GameState): Kind => (sl(s, 'diamond') ? 'gold' : sl(s, 'gold') ? 'crystal' : 'orb');
+export const stage = (s: GameState) => Math.min(1, s.stats.clockOuts / 20);
+/** 오브 크기: 기본 방울은 스테이지마다 작아지고, 희귀 오브는 크게 */
+export function radius(s: GameState, kind: Kind) {
+  if (kind === filler(s)) return (8.5 - 5 * stage(s)) * KINDS[kind].r / 5; // 기본 방울: 8.5 → 3.5
+  if (kind === 'twin' || kind === 'runner') return KINDS[kind].r * (1.3 - 0.4 * stage(s));
+  return KINDS[kind].r * 1.3;
+}
+export const R = (o: Obj) => o.r ?? KINDS[o.kind].r;
+function spawnOne(s: GameState, force?: { kind: Kind; x: number; y: number }) {
+  const f = s.field, kind = force?.kind ?? pickKind(s), k = { ...KINDS[kind], r: radius(s, force?.kind ?? kind) };
+  let x = 50, y = 70;
+  if (force) { f.objs.push({ id: f.nextId++, kind, x: force.x, y: force.y, hp: k.hp, max: k.hp, frozen: 0, poison: 0, pdps: 0, life: 0, r: k.r }); return; }
+  let ok = false;
+  for (let i = 0; i < 12 && !ok; i++) {
+    x = k.r + 2 + Math.random() * (FIELD.w - 2 * (k.r + 2)); y = k.r + 2 + Math.random() * (FIELD.h - 2 * (k.r + 2));
+    ok = f.objs.every((o) => Math.hypot(o.x - x, o.y - y) > (R(o) + k.r) * 0.7);
+  }
+  if (!ok) return; // 빈자리가 없으면 겹치지 않게 건너뜀
+  f.objs.push({ id: f.nextId++, kind, x, y, hp: k.hp, max: k.hp, frozen: 0, poison: 0, pdps: 0, life: kind === 'star' ? 3.5 : 0, r: k.r });
 }
 function damage(s: GameState, o: Obj, dmg: number, ev: GameEvent[], crit = false) {
   if (o.hp <= 0) return;
@@ -185,7 +201,7 @@ function damage(s: GameState, o: Obj, dmg: number, ev: GameEvent[], crit = false
     f.gauge = Math.min(100, f.gauge + k.gauge);
     if (f.gauge >= 100) { f.gauge = 0; f.over = power(s).overDur; s.stats.totalOverloads += 1; ev.push({ type: 'overloadStart' }); }
   }
-  ev.push({ type: 'break', kind: o.kind, x: o.x, y: o.y, gold });
+  ev.push({ type: 'break', kind: o.kind, x: o.x, y: o.y, gold, r: R(o) });
   if (o.kind === 'twin') for (let i = 0; i < 3; i++) { // 분열: 작은 오브 3개
     const a = (Math.PI * 2 * i) / 3 + Math.random(), d = 7;
     spawnOne(s, { kind: 'orb', x: Math.min(FIELD.w - 6, Math.max(6, o.x + Math.cos(a) * d)), y: Math.min(FIELD.h - 6, Math.max(6, o.y + Math.sin(a) * d)) });
@@ -196,7 +212,7 @@ function damage(s: GameState, o: Obj, dmg: number, ev: GameEvent[], crit = false
     for (const t of f.objs) if (t !== o && t.hp > 0) damage(s, t, power(s).dps * 0.3, ev);
   }
   if (o.kind === 'chest') { // 보석이 쏟아짐
-    const loot: Kind[] = ['crystal', 'crystal', 'crystal', 'gold'];
+    const loot: Kind[] = filler(s) === 'gold' ? ['gold', 'gold', 'gold', 'diamond'] : ['crystal', 'crystal', 'crystal', 'gold'];
     loot.forEach((kind, i) => { const a = (Math.PI * 2 * i) / loot.length, d = 10;
       spawnOne(s, { kind, x: Math.min(FIELD.w - 8, Math.max(8, o.x + Math.cos(a) * d)), y: Math.min(FIELD.h - 8, Math.max(8, o.y + Math.sin(a) * d)) }); });
   }
@@ -205,7 +221,7 @@ function damage(s: GameState, o: Obj, dmg: number, ev: GameEvent[], crit = false
     for (const t of near(f, o.x, o.y, 18)) damage(s, t, power(s).dps * 0.4, ev);
   }
 }
-const near = (f: Field, x: number, y: number, r: number) => f.objs.filter((o) => o.hp > 0 && Math.hypot(o.x - x, o.y - y) <= r + KINDS[o.kind].r);
+const near = (f: Field, x: number, y: number, r: number) => f.objs.filter((o) => o.hp > 0 && Math.hypot(o.x - x, o.y - y) <= r + R(o));
 const randomObj = (f: Field) => { const a = f.objs.filter((o) => o.hp > 0); return a[Math.floor(Math.random() * a.length)]; };
 
 function brush(s: GameState, x: number, y: number, dmg: number, ev: GameEvent[]) {

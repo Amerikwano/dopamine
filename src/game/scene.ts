@@ -1,12 +1,13 @@
 /** Phaser 렌더링: 필드의 오브, 문지르기 궤적, 스킬 이펙트. 게임 규칙은 없다(Game Core 담당). */
 import Phaser from 'phaser';
 import { FIELD, KINDS, type Kind } from '../data/content';
-import { fmt, type GameEvent } from './core/engine';
+import { R, fmt, type GameEvent } from './core/engine';
 import { onGameEvent, pointer, useGame } from '../store/gameStore';
 
 const PINK = 0xff4fd8, GOLD = 0xffd34d;
 
 export class FieldScene extends Phaser.Scene {
+  private popFrame = 0; private popCount = 0;
   private sprites = new Map<number, { img: Phaser.GameObjects.Image; ring: Phaser.GameObjects.Graphics; flash: number }>();
   private trail: { x: number; y: number; t: number }[] = [];
   private fx!: Phaser.GameObjects.Graphics;
@@ -72,7 +73,7 @@ export class FieldScene extends Phaser.Scene {
     for (const o of f.objs) {
       seen.add(o.id);
       let sp = this.sprites.get(o.id);
-      const size = KINDS[o.kind].r * 2.6 * this.k;
+      const size = R(o) * 2.6 * this.k;
       if (!sp) {
         const img = this.add.image(this.X(o.x), this.Y(o.y), o.kind).setDisplaySize(size, size).setScale(0);
         this.tweens.add({ targets: img, scale: size / 64, duration: 220, ease: 'Back.out' });
@@ -125,8 +126,11 @@ export class FieldScene extends Phaser.Scene {
   private burst(x: number, y: number, color: number, n: number) { this.sparks.setParticleTint(color); this.sparks.explode(this.low ? Math.ceil(n / 3) : n, x, y); }
 
   /** 방울 터짐: 번쩍 + 충격파 링 2겹 + 방울 껍질 조각 + 반짝이 별 + 골드 팝업 */
-  private pop(kind: Kind, fx: number, fy: number, gold: number) {
-    const k = KINDS[kind], x = this.X(fx), y = this.Y(fy), size = k.r * 2.6 * this.k, big = k.value >= 12;
+  private pop(kind: Kind, fx: number, fy: number, gold: number, r: number) {
+    // 한 프레임에 많이 터지면 가벼운 이펙트로 (후반 화면 가득일 때 끊김 방지)
+    if (this.now !== this.popFrame) { this.popFrame = this.now; this.popCount = 0; }
+    if (++this.popCount > 8 && kind === 'orb') { this.burst(this.X(fx), this.Y(fy), KINDS[kind].color, 6); return; }
+    const k = KINDS[kind], x = this.X(fx), y = this.Y(fy), size = r * 2.6 * this.k, big = k.value >= 12;
     const ghost = this.add.image(x, y, kind).setDisplaySize(size, size).setBlendMode(Phaser.BlendModes.ADD).setDepth(6);
     this.tweens.add({ targets: ghost, scale: ghost.scale * 1.8, alpha: 0, duration: 180, ease: 'Cubic.out', onComplete: () => ghost.destroy() });
     const flash = this.add.circle(x, y, size * 0.45, 0xffffff, 0.9).setBlendMode(Phaser.BlendModes.ADD).setDepth(6);
@@ -225,7 +229,7 @@ export class FieldScene extends Phaser.Scene {
 
   private onEvent(e: GameEvent) {
     if (e.type === 'hit') { const sp = this.sprites.get(e.id); if (sp) sp.flash = this.now; if (e.crit && Math.random() < 0.3) this.popup(this.X(e.x), this.Y(e.y) - 14, '크리!', '#ffffff', 12); }
-    else if (e.type === 'break') this.pop(e.kind, e.x, e.y, e.gold);
+    else if (e.type === 'break') this.pop(e.kind, e.x, e.y, e.gold, e.r);
     else if (e.type === 'fire') this.fireFx(this.X(e.x), this.Y(e.y), e.r * this.k * 1.5);
     else if (e.type === 'lightning') this.boltFx(e.pts.map((p) => ({ x: this.X(p.x), y: this.Y(p.y) })));
     else if (e.type === 'fever') { const { width: w, height: h } = this.scale; this.cameras.main.flash(200, 255, 190, 60); this.popup(w / 2, h * 0.4, 'FEVER ×2!', '#ffb03a', 34);

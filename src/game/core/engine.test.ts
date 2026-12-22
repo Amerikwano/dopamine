@@ -56,7 +56,7 @@ describe('근무', () => {
   it('퇴근하면 PP를 받고 근무 스킬·골드가 초기화된다', () => {
     const s = newGame(0); s.sess.earned = 20000; s.sess.money = 5000; s.sess.lv.swipe = 5;
     const pp = clockOut(s);
-    expect(pp).toBe(Math.floor((20000 / 600) ** 0.38)); expect(s.pp).toBe(pp); expect(s.sess.money).toBe(0); expect(s.sess.lv).toEqual({});
+    expect(pp).toBe(Math.floor((20000 / 600) ** 0.34)); expect(s.pp).toBe(pp); expect(s.sess.money).toBe(0); expect(s.sess.lv).toEqual({});
     expect(ppFor(s)).toBe(0);
   });
 });
@@ -84,7 +84,7 @@ describe('영구 트리', () => {
   });
   it('출근 자금', () => { const s = newGame(0); s.tree.start = 2; expect(startMoney(s)).toBe(1000); clockOut(s); expect(s.sess.money).toBe(1000); });
   it('도파민 해방은 다른 노드도 필요하고, 300조로 사면 클리어', () => {
-    const s = newGame(0); s.sess.money = 1e15;
+    const s = newGame(0); s.sess.money = 3e14;
     expect(buySess(s, 'final')).toEqual([]);
     for (const id of ['swipe', 'value', 'crystal', 'gold', 'diamond', 'divine', 'fire', 'lightning', 'poison', 'plasma', 'overload', 'ice', 'dimension'] as const) buySess(s, id);
     s.sess.money = 3e14 - 1; expect(buySess(s, 'final')).toEqual([]);
