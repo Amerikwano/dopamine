@@ -78,7 +78,7 @@ function Work() {
   useGame((s) => s.rev);
   const g = useGame.getState().game, over = g.field.over > 0;
   const [sel, setSel] = useState<SessId | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<false | 'sess' | 'pp'>(false);
   // 휴대폰·브라우저 뒤로가기로도 트리에서 게임으로 돌아온다
   useEffect(() => {
     if (!open) return;
@@ -107,8 +107,12 @@ function Work() {
           <i style={{ width: `${Math.min(100, (g.sess.money / FINAL_COST) * 100)}%` }} />
         </button>
       )}
-      <button className={`opentree${canAny ? ' can' : ''}`} onClick={() => setOpen(true)} data-testid="open-tree">🌳 스킬 트리{canAny && <i>강화 가능</i>}</button>
-      {open && <div className="sesstree" data-testid="sesstree">
+      <div className="treebtns">
+        <button className={`opentree${canAny ? ' can' : ''}`} onClick={() => setOpen('sess')} data-testid="open-tree">🌳 스킬 트리{canAny && <i>강화 가능</i>}</button>
+        <button className="opentree pp" onClick={() => setOpen('pp')} data-testid="open-pp">🏢 퇴근 트리</button>
+      </div>
+      {open === 'pp' && <PPPreview onBack={close} />}
+      {open === 'sess' && <div className="sesstree" data-testid="sesstree">
         <div className="tt"><button className="back" onClick={close} data-testid="back">← 게임으로</button><span className="grow">근무 트리</span><b className="tgold">{g.dev ? '∞' : fmt(g.sess.money)} 골드</b></div>
         <small className="tsub">골드로 강화 · 퇴근하면 초기화 · 필드는 계속 돌아가요</small>
         <TreeMap defs={SESS} unit={64} initialZ={Math.min(0.9, window.innerWidth / 560)} level={(id) => sl(g, id)} visible={(id) => sessVisible(g, id)} can={can}
@@ -130,6 +134,29 @@ function Stage() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { const game = startPhaser(ref.current!); return () => game.destroy(true); }, []);
   return <div className="stage" ref={ref} data-testid="stage" />;
+}
+
+/** 근무 중 퇴근 트리 미리보기 (구매는 퇴근 후) */
+function PPPreview({ onBack }: { onBack: () => void }) {
+  const g = useGame.getState().game;
+  const [sel, setSel] = useState<TreeId | null>(null);
+  const after = g.pp + ppFor(g);
+  return (
+    <div className="sesstree" data-testid="pp-preview">
+      <div className="tt"><button className="back" onClick={onBack} data-testid="back">← 게임으로</button><span className="grow">퇴근 트리</span><b className="tpp">{fmt(g.pp)} PP</b></div>
+      <small className="tsub">미리보기 · 지금 퇴근하면 {fmt(after)} PP (+{fmt(ppFor(g))}) · 구매는 퇴근 후에</small>
+      <TreeMap defs={TREE} unit={84} initialZ={Math.min(0.85, window.innerWidth / 680)} level={(id) => tl(g, id)} visible={() => true}
+        can={(id) => id !== 'hub' && treeReqMet(g, id) && tl(g, id) < TREE_BY[id].max && after >= treeCost(g, id)}
+        sel={sel} onTap={(id) => id !== 'hub' && setSel(id)} testPrefix="pv-" hubId="hub" />
+      {sel && (() => {
+        const d = TREE_BY[sel], lv = tl(g, sel), max = lv >= d.max, c = treeCost(g, sel);
+        const locked = !treeVisible(g, sel) && d.parent ? `먼저 ${TREE_BY[d.parent].name}을(를) 찍어야 해요` : undefined;
+        return <Sheet icon={d.icon} name={d.name} lvText={`Lv ${lv} / ${d.max > 200 ? '∞' : d.max} · ${fmt(c)} PP`} desc={d.desc}
+          warn={max ? undefined : locked ?? (after >= c ? '지금 퇴근하면 살 수 있어요' : `${fmt(c - after)} PP 더 필요해요`)}
+          buyText="퇴근 후 구매할 수 있어요" disabled onBuy={() => {}} onClose={() => setSel(null)} />;
+      })()}
+    </div>
+  );
 }
 
 // ───────── 퇴근 화면 (퇴근 트리) ─────────
